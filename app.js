@@ -182,6 +182,7 @@
       '<p class="state" id="st-line">' + stateHtml() + '</p>' +
       '<div class="card tabs">' + sheetOrder().map(i => { const s = S.form.sheets[i], k = counts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(s.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(sheetAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
       '<button class="tab tab-m' + (S.tab === 'm' ? ' cur' : '') + '" data-act="open-tab" data-i="m"><span class="mid"><b>월말 원가</b><span class="amt" data-tabsub>' + (S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인') + '</span></span><span class="cnt rate" data-tabrate>' + rateText() + '</span><span class="go only-m">›</span></button></div>' +
+      '<button class="btn btn-line btn-sm" data-act="print-all">실사표 인쇄 (전체 시트)</button>' +
       '<label class="fld"><span>입력자 이름</span><input id="hm-name" value="' + esc(S.name) + '" placeholder="예: 홍길동 점장" maxlength="30"></label>' +
       '<button class="btn btn-main" data-act="ask-submit">' + (S.status === '제출' && !S.dirty ? '다시 제출' : '본사에 제출') + '</button>' +
       '<p class="hint">넣는 대로 자동 저장됩니다. 다 세고 나서 「본사에 제출」을 눌러 주세요. 제출 뒤에도 고쳐서 다시 제출할 수 있습니다.</p>' +
@@ -212,7 +213,7 @@
     if (S.tab === 'm') return monthHtml();
     const s = S.form.sheets[S.tab], meat = s.kind === 'meat';
     const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s.hub ? s.rows.filter(r => r.mine).length : 0;
-    return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (s.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button></div>' +
+    return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (s.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button><button data-act="print-tab">인쇄</button></div>' +
       (s.hub ? '<p class="hqnote">전 매장 공통 목록입니다(허브패스 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목 ' + (s.all || s.rows.length) + '개' + (s.dropN ? ' 가운데, 우리 매장의 현대그린푸드·음주류 시트에 이미 있는 ' + s.dropN + '개는 두 번 세지 않게 뺐습니다' : '') + '). 우리 매장 품목 ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다. <span id="hub-n"></span></p>' : '') +
       (s.left ? '<p class="hqnote">허브패스로 받는 품목은 「식자재 재고조사(허브패스)」 탭으로 옮겼습니다. 여기에는 그 탭에 없는 품목만 남아 있습니다(같은 품목은 한 곳에서만 셉니다).</p>' : '') +
       '<div class="thead only-pc ' + (meat ? 'k-meat' : 'k-list') + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
@@ -279,9 +280,10 @@
     const row = (item, val, note, cls, key) => '<div class="mrow' + (cls ? ' ' + cls : '') + '"><div class="ma"></div><div class="mb">' + esc(item) + '</div><div class="mv"><b' + (key ? ' data-hq="' + key + '"' : '') + '>' + val + '</b></div><div class="mn">' + esc(note || '') + '</div></div>';
     const head = t => '<div class="mrow head">' + esc(t) + '</div>';
     let x = '<div class="tools"><h2>월말 원가</h2><button data-act="hq-refresh">본사 자료 다시 받기</button></div>' +
-      '<p class="hqnote">본사 원가산출 프로그램 자료입니다' + (h.at ? ' · ' + esc(String(h.at).slice(5, 16)) + ' 올림' : '') + (ao ? ' · 매출 ' + esc(ao) + '까지' : '') + '. 당월 재고만 매장 실사 입력에 따라 바뀝니다.</p><div class="mtable">';
+      '<p class="hqnote">본사 원가산출 프로그램 자료입니다' + (h.at ? ' · ' + esc(String(h.at).slice(5, 16)) + ' 올림' : '') + (ao ? ' · 매출 ' + esc(ao) + '까지' : '') + (h.buyAsOf && h.buyAsOf !== h.asOf ? ' · 매입 ' + esc(asOfText(h.buyAsOf)) + ' 기준(최종까지 고정)' : '') + '. 당월 재고만 매장 실사 입력에 따라 바뀝니다.</p><div class="mtable">';
     x += head('매출') + row('매출', won(H.sales), (ao ? ao + '까지 · ' : '') + '오케이포스') + row('할인&서비스', won(H.disc), '');
-    x += head('매입 (부가세 별도 · 거래처 원장)');
+    const bo = h.buyAsOf && h.buyAsOf !== h.asOf ? asOfText(h.buyAsOf) : '';   // 최종 회차: 매입은 말일 이틀 전(1차) 원장 값으로 고정, 매출만 말일까지
+    x += head('매입 (부가세 별도 · 거래처 원장' + (bo ? ' · ' + bo + ' 기준으로 고정' : '') + ')');
     (h.vendors || []).forEach(v => { x += row(v[0], won(v[1]), ''); });
     x += row('매입 합계', won(H.purch), '', 'k-calc');
     x += head('재고') + row('전월 재고(기초재고)', won(H.open), '') + row('당월 재고(실사)', won(H.stock), '실사 입력에서 자동 계산', 'k-calc', 'stock');
@@ -308,6 +310,50 @@
     document.querySelectorAll('[data-mc]').forEach(n => { const x = S.form.month.rows.find(y => y.c === n.dataset.mc); if (x) n.textContent = mcText(x); });
     paintSum();
   }
+
+  // ---------- 인쇄: 실사표(품목 목록) — 2026-11-30 사용자 "매장에서 리스트 품목들 인쇄출력할수있게" ----------
+  // 종이로 뽑아 세면서 적고, 나중에 화면에 옮겨 넣는다. 이미 넣은 수량이 있으면 같이 찍힌다. 단가·금액은 찍지 않는다(수량을 세는 표).
+  // 먼저 화면에 미리보기를 띄우고(닫기 단추가 있어 휴대폰에서도 돌아올 수 있다) 「인쇄」를 누르면 브라우저 인쇄 창이 뜬다.
+  const P = { only: null, hubAll: false };
+  function printSheetHtml(i) {
+    const s = S.form.sheets[i], meat = s.kind === 'meat';
+    let rows = s.rows; if (s.hub && !P.hubAll) rows = rows.filter(r => r.mine || filled(r, S.data[key(i, r)]));
+    const v = x => x == null || x === '' ? '' : esc(typeof x === 'number' ? qty(x) : x);
+    const head = '<div class="p-head"><div><b>' + esc(S.sname) + '</b> · ' + esc(periodText()) + ' 실사</div><h2>' + esc(s.name) + (s.hub ? ' <small>' + (P.hubAll ? '전체 품목' : '우리 매장 품목') + ' ' + rows.length + '개</small>' : '') + '</h2><div class="p-who">실사일 &nbsp;&nbsp;&nbsp;&nbsp;월 &nbsp;&nbsp;&nbsp;&nbsp;일 &nbsp;·&nbsp; 담당 ________________</div></div>';
+    let body = '', n = 0, cat = null;
+    if (!meat) {
+      rows.forEach(r => {
+        const e = S.data[key(i, r)] || {};
+        if (s.hub && r.cat !== cat) body += '<tr class="p-cat"><td colspan="4">' + esc(cat = r.cat) + '</td></tr>';
+        body += '<tr><td class="c">' + (++n) + '</td><td>' + esc(r.label) + (r.spec ? ' <small>' + esc(r.spec) + '</small>' : '') + '</td><td class="q">' + v(e.q) + '</td><td></td></tr>';
+      });
+      for (let b = 0; b < 3; b++) body += '<tr class="p-blank"><td class="c"></td><td></td><td class="q"></td><td></td></tr>';
+      return '<section class="p-sheet">' + head + '<p class="p-foot">목록에 없는 품목은 맨 아래 빈 줄에 적어 두었다가, 화면에서 이름으로 찾아 넣어 주세요.</p><table class="p-t"><thead><tr><th class="c">No</th><th>품목 · 규격</th><th class="q">재고 수량</th><th class="m">비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
+    }
+    rows.forEach(r => {   // 육류: 작업 전·후 kg, 등심·안심은 상자별
+      const e = S.data[key(i, r)] || {}, sub = [r.spec, r.grade].filter(Boolean).join(' · ');
+      const nm = '<td class="c">' + (++n) + '</td><td>' + esc(r.label) + (sub ? ' <small>' + esc(sub) + '</small>' : '') + '</td><td class="c y">' + (r.yield != null ? esc(r.yield) : '') + '</td>';
+      if (r.type === 'q') body += '<tr>' + nm + '<td class="q" colspan="2">' + (e.q != null ? v(e.q) : '<i>재고</i>') + '</td><td></td></tr>';
+      else if (r.type === 'ab') body += '<tr>' + nm + '<td class="q' + (r.cells.a ? '' : ' x') + '">' + (r.cells.a ? v(e.a) : '–') + '</td><td class="q' + (r.cells.b ? '' : ' x') + '">' + (r.cells.b ? v(e.b) : '–') + '</td><td></td></tr>';
+      else {
+        const bx = e.boxes && e.boxes.length ? e.boxes : [], lines = Math.min(r.cells.length, Math.max(bx.length + 1, 4));
+        body += '<tr>' + nm + '<td class="q x" colspan="2">상자마다 아래 줄에</td><td></td></tr>';
+        for (let j = 0; j < lines; j++) { const b = bx[j] || {}; body += '<tr class="p-bx"><td></td><td class="r" colspan="2">상자 ' + (j + 1) + ' · 생산일 ' + (b.d ? esc(b.d) : '________') + '</td><td class="q">' + v(b.a) + '</td><td class="q">' + v(b.b) + '</td><td>' + (r.boxPrice ? 'kg 단가 ' + v(b.p) : '') + '</td></tr>'; }
+      }
+    });
+    return '<section class="p-sheet">' + head + '<p class="p-foot">작업 전: 손질하지 않은 고기 무게 · 작업 후: 손질한 고기 무게(kg)</p><table class="p-t"><thead><tr><th class="c">No</th><th>부위</th><th class="c y">수율</th><th class="q">작업 전(kg)</th><th class="q">작업 후(kg)</th><th class="m">비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
+  }
+  function openPrint(only) {
+    if (!S.form) return;
+    P.only = only;
+    const order = sheetOrder().filter(i => only == null || i === only), hasHub = order.some(i => S.form.sheets[i].hub);
+    let el = document.getElementById('print'); if (!el) { el = document.createElement('div'); el.id = 'print'; document.body.appendChild(el); }
+    el.innerHTML = '<div class="p-bar"><b>실사표 인쇄</b><span>' + (only == null ? '전체 시트 ' + order.length + '개' : esc(S.form.sheets[only].name)) + ' · 넣은 수량이 있으면 같이 찍힙니다</span>' +
+      (hasHub ? '<button class="p-opt' + (P.hubAll ? ' on' : '') + '" data-act="print-hub">공통 목록: ' + (P.hubAll ? '전체 품목' : '우리 매장 품목만') + '</button>' : '') +
+      '<button class="p-go" data-act="print-go">인쇄</button><button class="p-x" data-act="print-close">닫기</button></div>' + order.map(printSheetHtml).join('');
+    document.body.classList.add('printing'); el.scrollTop = 0;
+  }
+  function closePrint() { const el = document.getElementById('print'); if (el) el.remove(); document.body.classList.remove('printing'); }
   function dialog(html) { const d = document.createElement('div'); d.className = 'veil'; d.innerHTML = '<div class="dlg" role="dialog" aria-modal="true">' + html + '</div>'; document.body.appendChild(d); return d; }
 
   // ---------- 불러오기 ----------
@@ -366,6 +412,11 @@
     else if (act === 'next-tab') { const o = tabOrder(), n = o[o.indexOf(S.tab) + 1]; if (n == null) { S.pane = 'home'; render(); window.scrollTo(0, 0); } else showTab(n); }
     else if (act === 'only-empty') { S.onlyEmpty = !S.onlyEmpty; b.classList.toggle('on', S.onlyEmpty); paintList(); }
     else if (act === 'hub-all') { S.hubAll = !S.hubAll; b.classList.toggle('on', S.hubAll); paintList(); }
+    else if (act === 'print-all') { P.hubAll = false; openPrint(null); }
+    else if (act === 'print-tab') { P.hubAll = !!S.hubAll; openPrint(S.tab); }
+    else if (act === 'print-hub') { P.hubAll = !P.hubAll; openPrint(P.only); }
+    else if (act === 'print-go') window.print();
+    else if (act === 'print-close') closePrint();
     else if (act === 'add-box' || act === 'del-box') {
       const it = b.closest('.item'), k = it.dataset.k, e = S.data[k] = S.data[k] || {}; e.boxes = e.boxes || [];
       if (act === 'add-box') { e.boxes.push({ d: '', a: null, b: null }); delete e.z; } else e.boxes.splice(+b.closest('.box').dataset.i, 1);
