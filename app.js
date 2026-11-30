@@ -11,7 +11,7 @@
   const nv = v => v == null ? '' : String(v);
 
   // ---------- 상태 ----------
-  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null };
+  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0 };
   (function initPeriod() {
     const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     let y = d.getFullYear(), m = d.getMonth() + 1, round = '최종';
@@ -38,9 +38,9 @@
       return { role: 'store', storeId: req.storeId, name: (CFG.STORES.find(s => s.id === req.storeId) || {}).name, token: 'demo', days: 1 };
     }
     if (req.action === 'form') { const f = window.FORMS && window.FORMS[req.storeId || S.ses.storeId]; if (!f) throw new Error('이 매장의 실사 양식이 없습니다.'); return { form: f }; }
-    if (req.action === 'load') return LS.get(key()) || { data: {}, status: '', savedAt: '', submittedAt: '', name: '' };
+    if (req.action === 'load') { const o = LS.get(key()) || { data: {}, status: '', savedAt: '', submittedAt: '', name: '' }; o.hq = LS.get(key().replace('silsa.demo.', 'silsa.demo.hq.')) || null; return o; }
     if (req.action === 'save') { const prev = LS.get(key()) || {}, t = new Date().toLocaleString('sv-SE'); const o = { data: req.data, status: req.submit ? '제출' : (prev.status === '제출' || prev.status === '제출 후 수정 중' ? '제출 후 수정 중' : '작성 중'), savedAt: t, submittedAt: req.submit ? t : (prev.submittedAt || ''), name: req.name || '', count: req.count, sum: req.sum || {} }; LS.set(key(), o); return o; }
-    if (req.action === 'status') return { rows: CFG.STORES.map(s => { const o = LS.get('silsa.demo.' + [req.month, req.round, s.id].join('|')) || {}; return { id: s.id, name: s.name, status: o.status || '', count: o.count || '', savedAt: o.savedAt || '', submittedAt: o.submittedAt || '', by: o.name || '', sum: o.sum || {} }; }) };
+    if (req.action === 'status') return { rows: CFG.STORES.map(s => { const o = LS.get('silsa.demo.' + [req.month, req.round, s.id].join('|')) || {}; return { id: s.id, name: s.name, status: o.status || '', count: o.count || '', savedAt: o.savedAt || '', submittedAt: o.submittedAt || '', by: o.name || '', sum: o.sum || {}, hqAt: (LS.get('silsa.demo.hq.' + [req.month, req.round, s.id].join('|')) || {}).at || '' }; }) };
     throw new Error('알 수 없는 요청');
   }
 
@@ -89,6 +89,17 @@
     return { rate: rates[0], rate2: rates[1], cogs: mrow(/^매출원가$/), sales: mrow(/^매출$/), buy: mrow(/당월매입금액/), prev: mrow(/전월재고금액/), stock: M.rows.find(x => x.c === M.stock) };
   }
 
+  // 본사(이정원가산출 프로그램)가 올린 값이 있으면 그 값으로 원가를 계산한다:
+  //   매출원가 = 전월 재고(기초재고) + 매입 − 당월 재고(매장 실사) − 의제매입세액공제,  원가율 = 매출원가 ÷ 매출
+  function hqCalc() {
+    const h = S.hq; if (!h || !S.form) return null;
+    const n = v => typeof v === 'number' && isFinite(v) ? v : 0, sv = V('M!' + S.form.month.stock), stock = typeof sv === 'number' ? sv : 0;
+    const sales = n(h.sales), disc = n(h.discount), cogs = n(h.open) + n(h.purch) - stock - n(h.deemed);
+    return { stock, sales, disc, open: n(h.open), purch: n(h.purch), deemed: n(h.deemed), cogs, rate: sales > 0 ? cogs / sales : null, rate2: sales + disc > 0 ? cogs / (sales + disc) : null };
+  }
+  const asOfText = a => /^\d{4}-\d{2}-\d{2}$/.test(a || '') ? +a.slice(5, 7) + '월 ' + +a.slice(8) + '일' : '';
+  const rateText = () => { const H = hqCalc(); if (H) return H.rate == null ? '' : pct(H.rate); const F = keyFigures(); return F.rate ? pct(V('M!' + F.rate.c)) : ''; };
+
   function touch() { S.dirty = true; LS.set(draftKey(), { data: S.data, name: S.name, t: Date.now() }); clearTimeout(touch.tm); touch.tm = setTimeout(() => save(false).catch(() => {}), 4000); paintSave('저장 대기'); }
   async function save(submit) {
     if (S.saving) { if (!submit) return; try { await S.saving; } catch (e) {} }
@@ -99,7 +110,8 @@
     }
     paintSave('저장 중…');
     const F = keyFigures(), n = x => { const v = x ? V('M!' + x.c) : null; return typeof v === 'number' && isFinite(v) ? v : null; };
-    const sum = { stock: n(F.stock), sales: n(F.sales), cogs: n(F.cogs), rate: n(F.sales) ? n(F.rate) : null }; // 본사 현황에 보일 요약
+    const H = hqCalc();   // 본사 자료가 있으면 그 기준 요약
+    const sum = H ? { stock: H.stock, sales: H.sales || null, cogs: H.cogs, rate: H.rate } : { stock: n(F.stock), sales: n(F.sales), cogs: n(F.cogs), rate: n(F.sales) ? n(F.rate) : null }; // 본사 현황에 보일 요약
     S.saving = call({ action: 'save', month: S.month, round: S.round, storeId: S.sid, data: body, submit: !!submit, name: S.name, count: counts().done, sum })
       .then(o => { if (submit) S.data = body; S.status = o.status; S.savedAt = o.savedAt; S.submittedAt = o.submittedAt; S.dirty = false; LS.del(draftKey()); paintSave('저장됨 ' + String(o.savedAt).slice(11, 16)); return o; })
       .catch(e => { paintSave('저장 실패 — 인터넷을 확인하세요'); if (e.code === 'AUTH') { setSession(null); go('login'); } throw e; })
@@ -138,7 +150,7 @@
     return bar('월말 실사 현황', '본사 · ' + periodText(), null, '<button class="bar-out" data-act="logout">로그아웃</button>') + '<main class="page hq">' + periodBox() +
       '<p class="hint">제출 ' + rows.filter(r => r.status === '제출').length + '곳 / 전체 ' + rows.length + '곳. 매장을 누르면 입력 내용과 원가를 볼 수 있습니다.</p>' +
       '<div class="card">' + (S.hqRows ? rows.map(r => '<button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
-        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 제출 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
+        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 제출 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
       '<p class="err">' + esc(S.err) + '</p></main>';
   }
 
@@ -153,20 +165,26 @@
   const tabOrder = () => S.form.sheets.map((s, i) => i).concat(['m']);
   function nextLabel() { const o = tabOrder(), i = o.indexOf(S.tab), n = o[i + 1]; return n == null ? '처음 화면으로' : '다음: ' + (n === 'm' ? '월말 원가' : S.form.sheets[n].name); }
   function sideHtml() {
-    const F = keyFigures();
     return periodBox() +
       '<p class="state" id="st-line">' + stateHtml() + '</p>' +
       '<div class="card tabs">' + S.form.sheets.map((s, i) => { const k = counts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(s.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(sheetAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
-      '<button class="tab tab-m' + (S.tab === 'm' ? ' cur' : '') + '" data-act="open-tab" data-i="m"><span class="mid"><b>월말 원가</b><span class="amt">매출·매입 입력, 원가 확인</span></span><span class="cnt rate" data-tabrate>' + (F.rate ? pct(V('M!' + F.rate.c)) : '') + '</span><span class="go only-m">›</span></button></div>' +
+      '<button class="tab tab-m' + (S.tab === 'm' ? ' cur' : '') + '" data-act="open-tab" data-i="m"><span class="mid"><b>월말 원가</b><span class="amt" data-tabsub>' + (S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인') + '</span></span><span class="cnt rate" data-tabrate>' + rateText() + '</span><span class="go only-m">›</span></button></div>' +
       '<label class="fld"><span>입력자 이름</span><input id="hm-name" value="' + esc(S.name) + '" placeholder="예: 홍길동 점장" maxlength="30"></label>' +
       '<button class="btn btn-main" data-act="ask-submit">' + (S.status === '제출' && !S.dirty ? '다시 제출' : '본사에 제출') + '</button>' +
       '<p class="hint">넣는 대로 자동 저장됩니다. 다 세고 나서 「본사에 제출」을 눌러 주세요. 제출 뒤에도 고쳐서 다시 제출할 수 있습니다.</p>' +
-      (DEMO ? '<button class="btn btn-line btn-sm" data-act="demo-fill">시험용: ' + esc(S.form.ym.replace('-', '년 ').replace(/ 0/, ' ')) + '월 엑셀 값 채우기</button>' : '') +
+      (DEMO ? '<button class="btn btn-line btn-sm" data-act="demo-fill">시험용: ' + esc(S.form.ym.replace('-', '년 ').replace(/ 0/, ' ')) + '월 엑셀 값 채우기</button><button class="btn btn-line btn-sm" data-act="demo-hq" style="margin-top:8px">시험용: 본사 자료 ' + (S.hq ? '지우기' : '올린 것처럼 넣기') + '</button>' : '') +
       '<p class="err">' + esc(S.err) + '</p>';
   }
   function stateHtml() { const c = counts(); return tag(S.status) + '<span>' + c.done + ' / ' + c.all + '줄 입력</span>' + (S.submittedAt ? '<span class="hint" style="margin:0">제출 ' + esc(String(S.submittedAt).slice(5, 16)) + '</span>' : ''); }
   function sumryHtml() { // 원가 요약: 넣는 대로 바뀐다
-    const F = keyFigures(), tile = (lab, val, cls, sub) => '<div class="tile' + (cls ? ' ' + cls : '') + '"><span>' + esc(lab) + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+    const tile = (lab, val, cls, sub) => '<div class="tile' + (cls ? ' ' + cls : '') + '"><span>' + esc(lab) + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+    const H = hqCalc();
+    if (H) { // 본사 자료 기준
+      const noS = !(H.sales > 0), ao = asOfText(S.hq.asOf);
+      return tile('원가율', noS ? '–' : pct(H.rate), 'big', noS ? '본사 매출 자료가 아직 없습니다' : '할인·서비스 포함 ' + pct(H.rate2)) + tile('매출원가', won(H.cogs)) + tile('매출', won(H.sales), '', ao ? esc(ao) + '까지' : '') +
+        tile('전월 재고', won(H.open)) + tile('당월 매입', won(H.purch)) + tile('당월 재고(실사)', won(H.stock), 'live');
+    }
+    const F = keyFigures();
     const sales = F.sales ? V('M!' + F.sales.c) : null, noSales = !(typeof sales === 'number' && sales > 0);
     let h = '';
     if (F.rate) h += tile('원가율', noSales ? '–' : pct(V('M!' + F.rate.c)), 'big', F.rate2 && !noSales ? '할인·서비스 포함 ' + pct(V('M!' + F.rate2.c)) : (noSales ? '매출을 넣으면 나옵니다' : ''));
@@ -223,8 +241,9 @@
   }
   // 월말 원가: 매장 엑셀의 '월말 원가' 시트를 그대로 옮긴 표
   function monthHtml() {
+    if (S.hq) return hqMonthHtml();
     const M = S.form.month; let lastItem = '';
-    return '<div class="tools"><h2>월말 원가</h2></div><div class="mtable">' + M.rows.map(x => {
+    return '<div class="tools"><h2>월말 원가</h2><button data-act="hq-refresh">본사 자료 다시 받기</button></div><p class="hqnote wait">본사 자료(매출·할인·매입)가 아직 올라오지 않았습니다. 올라오면 그 값으로 자동 계산됩니다. 그 전에는 아래 흰 칸에 직접 넣어 미리 볼 수 있습니다.</p><div class="mtable">' + M.rows.map(x => {
       if (x.k === 'head') return '<div class="mrow head">' + esc([x.a, x.b].filter(Boolean).join(' ')) + '</div>';
       let item = x.b || x.a; const grp = x.b ? x.a : '';
       if (!item) item = lastItem ? lastItem + ' 금액' : ''; else lastItem = item;
@@ -235,6 +254,25 @@
       return '<div class="mrow k-' + x.k + (x.pct ? ' is-pct' : '') + '"><div class="ma">' + esc(grp) + '</div><div class="mb">' + esc(item) + '</div><div class="mv">' + v + '</div><div class="mn">' + esc(x.c === M.stock ? '실사 입력에서 자동 계산' : x.k === 'calc' || x.k === 'const' ? (x.note || '자동 계산') : x.note) + '</div></div>';
     }).join('') + '</div><p class="hint">흰 칸은 매장이 넣는 칸(매출·할인&서비스·전월 재고·거래처별 매입·면세 금액), 나머지는 실사 입력과 함께 자동으로 계산됩니다. 계산식은 매장 엑셀 「월말 원가」 시트와 같습니다.</p>';
   }
+  // 본사 자료가 있을 때의 월말 원가: 본사 원가산출 프로그램과 같은 식. 당월 재고만 매장 실사 입력에 따라 바로 바뀐다.
+  function hqMonthHtml() {
+    const h = S.hq, H = hqCalc(), ao = asOfText(h.asOf);
+    const row = (item, val, note, cls, key) => '<div class="mrow' + (cls ? ' ' + cls : '') + '"><div class="ma"></div><div class="mb">' + esc(item) + '</div><div class="mv"><b' + (key ? ' data-hq="' + key + '"' : '') + '>' + val + '</b></div><div class="mn">' + esc(note || '') + '</div></div>';
+    const head = t => '<div class="mrow head">' + esc(t) + '</div>';
+    let x = '<div class="tools"><h2>월말 원가</h2><button data-act="hq-refresh">본사 자료 다시 받기</button></div>' +
+      '<p class="hqnote">본사 원가산출 프로그램 자료입니다' + (h.at ? ' · ' + esc(String(h.at).slice(5, 16)) + ' 올림' : '') + (ao ? ' · 매출 ' + esc(ao) + '까지' : '') + '. 당월 재고만 매장 실사 입력에 따라 바뀝니다.</p><div class="mtable">';
+    x += head('매출') + row('매출', won(H.sales), (ao ? ao + '까지 · ' : '') + '오케이포스') + row('할인&서비스', won(H.disc), '');
+    x += head('매입 (부가세 별도 · 거래처 원장)');
+    (h.vendors || []).forEach(v => { x += row(v[0], won(v[1]), ''); });
+    x += row('매입 합계', won(H.purch), '', 'k-calc');
+    x += head('재고') + row('전월 재고(기초재고)', won(H.open), '') + row('당월 재고(실사)', won(H.stock), '실사 입력에서 자동 계산', 'k-calc', 'stock');
+    x += head('의제매입세액공제');
+    (h.tf || []).forEach(v => { x += row(v[0], won(v[1]), ''); });
+    x += row('의제매입세액공제', won(H.deemed), '면세 매입 합계 × 6/106', 'k-calc');
+    x += head('원가') + row('매출원가', won(H.cogs), '전월 재고 + 매입 − 당월 재고 − 의제매입세액공제', 'k-calc', 'cogs') +
+      row('원가율', H.rate == null ? '–' : pct(H.rate), '매출원가 ÷ 매출', 'k-calc is-pct', 'rate') + row('원가(할인&서비스 포함)', H.rate2 == null ? '–' : pct(H.rate2), '매출원가 ÷ (매출 + 할인&서비스)', 'k-calc is-pct', 'rate2');
+    return x + '</div>';
+  }
   const mcText = x => { const v = V('M!' + x.c); return x.pct ? (x.k === 'const' && typeof v === 'number' ? (v * 100).toFixed(2) + '%' : pct(v)) : won(v); };
 
   // 입력이 바뀐 뒤: 다시 계산하고 바뀌는 곳만 고친다
@@ -243,7 +281,9 @@
     if (k && S.tab !== 'm') { const it = document.querySelector('.item[data-k="' + k + '"]'), parts = k.split(':'), si = +parts[0], r = S.form.sheets[si].rows.find(x => x.r === +parts[1]);
       if (it && r) { it.classList.toggle('has', filled(r, S.data[k])); const a = it.querySelector('[data-am]'); if (a) a.innerHTML = amText(si, r); const t = it.querySelector('[data-qt]'); if (t) t.innerHTML = qtText(si, r); } }
     S.form.sheets.forEach((s, i) => { const c = counts(i), n = document.querySelector('[data-tabcnt="' + i + '"]'); if (n) { n.textContent = c.done + ' / ' + c.all; n.classList.toggle('full', c.done === c.all); } const a = document.querySelector('[data-tabamt="' + i + '"]'); if (a) a.textContent = won(sheetAmt(i)) + '원'; const m = document.querySelector('[data-meter="' + i + '"]'); if (m) m.style.width = (c.all ? Math.round(c.done / c.all * 100) : 0) + '%'; });
-    const F = keyFigures(), tr = document.querySelector('[data-tabrate]'); if (tr && F.rate) tr.textContent = pct(V('M!' + F.rate.c));
+    const tr = document.querySelector('[data-tabrate]'); if (tr) tr.textContent = rateText();
+    const ts = document.querySelector('[data-tabsub]'); if (ts) ts.textContent = S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인';
+    const H = hqCalc(); if (H) document.querySelectorAll('[data-hq]').forEach(n => { const q = n.dataset.hq; n.textContent = q === 'stock' ? won(H.stock) : q === 'cogs' ? won(H.cogs) : q === 'rate' ? (H.rate == null ? '–' : pct(H.rate)) : (H.rate2 == null ? '–' : pct(H.rate2)); });
     const st = document.getElementById('st-line'); if (st) st.innerHTML = stateHtml();
     const su = document.getElementById('sumry'); if (su) su.innerHTML = sumryHtml();
     document.querySelectorAll('[data-mc]').forEach(n => { const x = S.form.month.rows.find(y => y.c === n.dataset.mc); if (x) n.textContent = mcText(x); });
@@ -253,11 +293,12 @@
 
   // ---------- 불러오기 ----------
   async function openStore(sid, sname) {
-    Object.assign(S, { sid, sname, form: null, data: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false });
+    Object.assign(S, { sid, sname, form: null, data: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null });
     go('store');
     try {
       const [f, d] = await Promise.all([call({ action: 'form', storeId: sid }), call({ action: 'load', month: S.month, round: S.round, storeId: sid })]);
       S.form = f.form; S.data = d.data || {}; S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
+      S.hq = d.hq || null; S.hqChecked = Date.now();
       buildCalc();
       const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그것부터
       if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; save(false).catch(() => {}); }
@@ -265,6 +306,20 @@
     } catch (e) { if (e.code === 'AUTH') { setSession(null); return go('login', { err: e.message }); } S.err = e.message; }
     render();
   }
+  // 본사가 새 자료를 올렸는지 다시 확인한다(입력 중인 값은 건드리지 않는다). 화면을 다시 볼 때·5분마다·단추를 누를 때
+  async function refreshHq() {
+    if (!S.form || S.view !== 'store' || refreshHq.busy) return false; refreshHq.busy = true;
+    try {
+      const d = await call({ action: 'load', month: S.month, round: S.round, storeId: S.sid }); S.hqChecked = Date.now();
+      const a = S.hq ? S.hq.at || 'y' : '', b = d.hq ? d.hq.at || 'y' : '';
+      if (a === b) return false;
+      S.hq = d.hq || null; ENG.reset();
+      if (S.tab === 'm') { const w = document.getElementById('work'); if (w) w.innerHTML = workHtml(); }
+      refresh(); return true;
+    } catch (e) { return false; } finally { refreshHq.busy = false; }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.hqChecked > 60000) refreshHq(); });
+  setInterval(() => { if (!document.hidden && Date.now() - S.hqChecked > 290000) refreshHq(); }, 300000);
   async function loadHq() { S.hqRows = null; go('hq'); try { S.hqRows = (await call({ action: 'status', month: S.month, round: S.round })).rows; } catch (e) { if (e.code === 'AUTH') { setSession(null); return go('login', { err: e.message }); } S.err = e.message; S.hqRows = []; } render(); }
   async function leaveData() { if (S.dirty && S.form) { try { await save(false); } catch (e) {} } }
   function enter() { if (S.ses.role === 'hq') loadHq(); else openStore(S.ses.storeId, S.ses.name); }
@@ -295,6 +350,18 @@
       touch(); ENG.reset(); const r = S.form.sheets[S.tab].rows.find(x => key(S.tab, x.r) === k); it.outerHTML = rowHtml(S.tab, r); refresh(k);
       if (act === 'add-box') { const n = document.querySelector('.item[data-k="' + k + '"] .box:last-of-type input[data-f="a"]'); if (n) n.focus(); }
     }
+    else if (act === 'hq-refresh') { b.disabled = true; const t0 = b.textContent; b.textContent = '확인 중…'; const ch = await refreshHq(); const nb = document.querySelector('[data-act=hq-refresh]'); if (nb) { nb.disabled = false; nb.textContent = ch ? '새 자료를 받았습니다' : (S.hq ? '새 자료 없음' : '아직 없음'); setTimeout(() => { const z = document.querySelector('[data-act=hq-refresh]'); if (z) z.textContent = t0; }, 2500); } }
+    else if (act === 'demo-hq') { // 시험용: 본사가 자료를 올린 것처럼 — 양식에 든 엑셀 값(매출·할인·전월 재고·매입·의제매입)으로 본사값을 만든다
+      const hk = 'silsa.demo.hq.' + [S.month, S.round, S.sid].join('|');
+      if (S.hq) LS.del(hk); else {
+        const M = S.form.month, n0 = v => typeof v === 'number' ? v : 0, lab = x => (x.b || x.a).replace(/\s+/g, ''), ins = M.rows.filter(x => x.k === 'in');
+        const sales = ins.find(x => /^매출$/.test(lab(x))), disc = ins.find(x => /할인/.test(lab(x))), prev = ins.find(x => /전월재고/.test(lab(x))), tfRows = ins.filter(x => /면세/.test(lab(x)));
+        const vend = ins.filter(x => x !== sales && x !== disc && x !== prev && tfRows.indexOf(x) < 0 && n0(x.now));
+        const ci = M.rows.findIndex(x => x.k === 'const' && x.pct), dm = ci >= 0 ? M.rows.slice(ci + 1).find(x => x.k === 'calc') : null;
+        LS.set(hk, { at: new Date().toLocaleString('sv-SE'), asOf: S.month + '-28', sales: n0(sales && sales.now), discount: n0(disc && disc.now), open: n0(prev && prev.now), purch: vend.reduce((t, x) => t + n0(x.now), 0), deemed: n0(dm && dm.now), vendors: vend.map(x => [x.b || x.a, x.now]), tf: tfRows.filter(x => n0(x.now)).map(x => [x.b || x.a, x.now]) });
+      }
+      await leaveData(); reenter();
+    }
     else if (act === 'demo-fill') { // 시험용: 양식에 들어 있는 엑셀 값을 그대로 채워 엑셀과 같은 원가가 나오는지 본다
       const D = {};
       S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r.r), n = r.now || []; const f = v => typeof v === 'number' ? v : (v != null && v !== '' && isFinite(+v) ? +v : null);
@@ -304,8 +371,8 @@
       S.data = D; touch(); ENG.reset(); render();
     }
     else if (act === 'ask-submit') {
-      const c = counts(), left = c.all - c.done, F = keyFigures();
-      const d = dialog('<h3>' + esc(periodText()) + ' 실사를 제출할까요?</h3><p>' + c.done + '줄을 넣었습니다. 당월 재고 금액 ' + won(F.stock ? V('M!' + F.stock.c) : null) + '원' + (F.rate && typeof V('M!' + F.rate.c) === 'number' ? ', 원가율 ' + pct(V('M!' + F.rate.c)) : '') + '</p>' + (left ? '<p><b>넣지 않은 ' + left + '줄은 재고 0으로 제출됩니다.</b></p>' : '') + '<div class="row"><button class="btn btn-line" data-act="dlg-no">더 확인하기</button><button class="btn btn-main" data-act="dlg-yes">제출</button></div>');
+      const c = counts(), left = c.all - c.done, F = keyFigures(), rt = rateText();
+      const d = dialog('<h3>' + esc(periodText()) + ' 실사를 제출할까요?</h3><p>' + c.done + '줄을 넣었습니다. 당월 재고 금액 ' + won(F.stock ? V('M!' + F.stock.c) : null) + '원' + (rt && rt !== '–' ? ', 원가율 ' + rt : '') + '</p>' + (left ? '<p><b>넣지 않은 ' + left + '줄은 재고 0으로 제출됩니다.</b></p>' : '') + '<div class="row"><button class="btn btn-line" data-act="dlg-no">더 확인하기</button><button class="btn btn-main" data-act="dlg-yes">제출</button></div>');
       d.addEventListener('click', async e2 => { const x = e2.target.closest('[data-act]'); if (e2.target === d || (x && x.dataset.act === 'dlg-no')) { e2.stopPropagation(); d.remove(); } else if (x && x.dataset.act === 'dlg-yes') { e2.stopPropagation(); x.disabled = true; x.textContent = '제출 중…'; try { await save(true); d.remove(); ENG.reset(); render(); } catch (e) { d.remove(); S.err = '제출하지 못했습니다: ' + e.message; render(); } } });
     }
   });

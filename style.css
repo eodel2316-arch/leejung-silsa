@@ -136,6 +136,10 @@ button { cursor: pointer; }
 .total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 10px; padding: 12px 14px; background: var(--sheet); border-radius: var(--r-sheet); font-size: 14.5px; }
 .total b { font-size: 17px; font-variant-numeric: tabular-nums; }
 
+/* 본사 자료 안내 */
+.hqnote { margin: 10px 2px 0; padding: 9px 12px; border-radius: 10px; background: #E7EFE9; color: #1F4A38; font-size: 13.5px; }
+.hqnote.wait { background: #F6EED8; color: #6B5313; }
+
 /* 월말 원가 표 */
 .mtable { background: var(--sheet); border-radius: var(--r-sheet); overflow: hidden; margin-top: 10px; }
 .mrow { display: grid; align-items: center; gap: 4px 12px; padding: 8px 14px; border-top: 1px solid var(--line); }
