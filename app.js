@@ -224,7 +224,7 @@
   }
   function rowHtml(si, r) {
     const s = S.form.sheets[si], k = key(si, r), e = S.data[k] || {}, has = filled(r, e), meat = s.kind === 'meat';
-    const sub = [r.spec, r.unit, r.grade].filter(Boolean).join(' · ');   // 공통 목록은 세는 단위(Box·ea·Kg)가 따로 있다
+    const sub = [specText(s, r), r.unit, r.grade].filter(Boolean).join(' · ');   // 공통 목록은 세는 단위(Box·ea·Kg)가 따로 있다
     const nm = '<div class="nm">' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
     const pr = '<div class="pr">' + (r.price != null ? won(r.price) : '') + '</div>';
     const am = '<div class="am" data-am="' + k + '">' + amText(si, r) + '</div>';
@@ -243,6 +243,8 @@
       (boxes.length < cap ? '<button class="addbox" data-act="add-box">+ 상자 추가 (' + boxes.length + ' / ' + cap + ')</button>' : '<span class="hint">양식에 칸이 ' + cap + '줄뿐입니다. 더 있으면 본사에 알려 주세요.</span>') +
       (!boxes.length ? '<label class="chk"><input type="checkbox" data-f="z"' + (e.z ? ' checked' : '') + '> 재고 없음</label>' : '') + '</div></div>';
   }
+  // 음주류 시트의 규격은 한 상자에 든 병 수(30·24 …)라 '30입'으로 보인다
+  const specText = (s, r) => s.kind === 'liquor' && /^\d+$/.test(String(r.spec || '').trim()) ? String(r.spec).trim() + '입' : (r.spec || '');
   const amText = (si, r) => { const v = rowAmt(si, r); return typeof v === 'number' ? (v ? won(v) : '<i>0</i>') : '–'; };
   const qtText = (si, r) => { const v = rowQty(si, r); return typeof v === 'number' && v ? qty(v) + '<small> kg</small>' : ''; };
   function paintList() {
@@ -250,7 +252,7 @@
     // 공통 목록: 찾는 말이 없으면 우리 매장이 산 품목(과 이미 넣은 품목)만 먼저 보인다. 「전체 품목」을 켜거나 이름으로 찾으면 전부 보인다.
     const rows = s.rows.filter(r => { const f = filled(r, S.data[key(S.tab, r)]); return (!q || (r.label + ' ' + (r.spec || '')).toLowerCase().includes(q)) && (!S.onlyEmpty || !f) && (!s.hub || S.hubAll || q || r.mine || f); });
     let cat = null;
-    el.innerHTML = rows.length ? rows.map(r => (s.hub && r.cat !== cat ? '<div class="sect">' + esc(cat = r.cat) + '</div>' : '') + rowHtml(S.tab, r)).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
+    el.innerHTML = rows.length ? rows.map(r => (r.cat && r.cat !== cat ? '<div class="sect">' + esc(cat = r.cat) + '</div>' : '') + rowHtml(S.tab, r)).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
     const hn = document.getElementById('hub-n'); if (hn) hn.textContent = rows.length + '개 보임';
     paintSum();
   }
@@ -335,18 +337,19 @@
     if (!meat) {
       rows.forEach(r => {
         const e = S.data[key(i, r)] || {}, tagged = s.hub || /^\s*\[뚝심/.test(r.label);
-        if (s.hub && r.cat !== cat) { body += '<tr class="p-cat"><td colspan="5">' + esc(cat = r.cat) + '</td></tr>'; }
+        if (r.cat && r.cat !== cat) { body += '<tr class="p-cat"><td colspan="5">' + esc(cat = r.cat) + '</td></tr>'; }
         n++;
-        body += '<tr' + (n % 5 === 0 ? ' class="p-5"' : '') + '><td class="c">' + n + '</td><td class="nm">' + esc(tagged ? plainName(r.label) : r.label) + '</td><td class="sp">' + esc(r.spec || '') + '</td><td class="q"><b>' + v(e.q) + '</b>' + (r.unit ? '<u>' + esc(r.unit) + '</u>' : '') + '</td><td class="m"></td></tr>';
+        body += '<tr' + (n % 5 === 0 ? ' class="p-5"' : '') + '><td class="c">' + n + '</td><td class="nm">' + esc(tagged ? plainName(r.label) : r.label) + '</td><td class="sp">' + esc(specText(s, r)) + '</td><td class="q"><b>' + v(e.q) + '</b>' + (r.unit ? '<u>' + esc(r.unit) + '</u>' : '') + '</td><td class="m"></td></tr>';
       });
       for (let b = 0; b < 3; b++) body += '<tr class="p-blank"><td class="c"></td><td class="nm"></td><td class="sp"></td><td class="q"></td><td class="m"></td></tr>';
-      return '<section class="p-sheet">' + top + '<p class="p-hint">' + (s.hub ? '수량 칸 오른쪽의 작은 글자는 세는 단위입니다. ' : '') + '목록에 없는 품목은 맨 아래 빈 줄에 적어 주세요.</p>' +
+      return '<section class="p-sheet">' + top + '<p class="p-hint">' + (s.hub ? '수량 칸 오른쪽의 작은 글자는 세는 단위입니다. ' : s.kind === 'liquor' ? '병·캔은 낱개 수로, 생맥주는 통 수로 적습니다(규격의 30입 = 한 상자 30병). ' : '') + '목록에 없는 품목은 맨 아래 빈 줄에 적어 주세요.</p>' +
         '<table class="p-t"><colgroup><col class="w-no"><col><col class="w-sp"><col class="w-q"><col class="w-m"></colgroup><thead><tr class="p-run"><th colspan="5">' + run + '</th></tr><tr><th>No</th><th>품목</th><th>규격</th><th>재고 수량</th><th>비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
     }
     // 육류: 작업 전·후 kg. 등심·안심처럼 상자별로 적는 부위는 부위 옆에 상자 줄을 묶어 둔다.
     const anyP = rows.some(r => r.type === 'box' && r.boxPrice), nc = anyP ? 7 : 6;
     rows.forEach(r => {
       const e = S.data[key(i, r)] || {}, sub = [r.spec, r.grade].filter(Boolean).join(' · ');
+      if (r.cat && r.cat !== cat) body += '<tbody><tr class="p-cat"><td colspan="' + nc + '">' + esc(cat = r.cat) + '</td></tr></tbody>';   // 구분(웻 에이징·드라이 에이징·정육 …)
       n++;
       const nm = span => '<td class="c"' + span + '>' + n + '</td><td class="nm"' + span + '>' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td><td class="c y"' + span + '>' + (r.yield != null ? esc(r.yield) : '') + '</td>';
       body += '<tbody class="p-grp">';
