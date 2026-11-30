@@ -224,7 +224,7 @@
   }
   function rowHtml(si, r) {
     const s = S.form.sheets[si], k = key(si, r), e = S.data[k] || {}, has = filled(r, e), meat = s.kind === 'meat';
-    const sub = [r.spec, r.grade].filter(Boolean).join(' · ');
+    const sub = [r.spec, r.unit, r.grade].filter(Boolean).join(' · ');   // 공통 목록은 세는 단위(Box·ea·Kg)가 따로 있다
     const nm = '<div class="nm">' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
     const pr = '<div class="pr">' + (r.price != null ? won(r.price) : '') + '</div>';
     const am = '<div class="am" data-am="' + k + '">' + amText(si, r) + '</div>';
@@ -311,37 +311,56 @@
     paintSum();
   }
 
-  // ---------- 인쇄: 실사표(품목 목록) — 2026-11-30 사용자 "매장에서 리스트 품목들 인쇄출력할수있게" ----------
+  // ---------- 인쇄: 실사표(품목 목록) — 2026-11-30 사용자 "매장에서 리스트 품목들 인쇄출력할수있게" / "인쇄 출력양식이 가독성이 떨어져" ----------
   // 종이로 뽑아 세면서 적고, 나중에 화면에 옮겨 넣는다. 이미 넣은 수량이 있으면 같이 찍힌다. 단가·금액은 찍지 않는다(수량을 세는 표).
   // 먼저 화면에 미리보기를 띄우고(닫기 단추가 있어 휴대폰에서도 돌아올 수 있다) 「인쇄」를 누르면 브라우저 인쇄 창이 뜬다.
+  // 읽기 쉽게: 품목(굵게)·규격·수량 칸을 나누고, 다섯 줄마다 굵은 줄, 수량 칸은 굵은 테두리에 세는 단위를 작게 적는다.
   const P = { only: null, hubAll: false };
+  // 허브패스 품목 이름 앞뒤의 거래처 표시([뚝심]·(C)·(ST))와 ★NEW 는 종이에서는 뺀다. 화면 이름은 그대로다(순서는 같다).
+  const P_TAG = '(?:[A-Za-z]{1,2}|뚝심|뚝심전용|비젼gp|택배|택배발송|택배직송|노란상/택배|뚝심/택배)';
+  const P_HEAD = new RegExp('^\\s*[\\(\\[]\\s*' + P_TAG + '\\s*[\\)\\]]\\s*', 'i'), P_TAIL = new RegExp('\\s*[\\(\\[]\\s*' + P_TAG + '\\s*[\\)\\]]?\\s*$', 'i');
+  function plainName(label) {
+    let t = String(label == null ? '' : label).trim();
+    for (let i = 0; i < 8; i++) { const u = t.replace(P_HEAD, '').replace(P_TAIL, '').replace(/\s*[\(\[]\s*$/, '').replace(/^★\s*NEW\s*/i, '').trim(); if (u === t) break; t = u; }
+    return t || String(label || '');
+  }
   function printSheetHtml(i) {
     const s = S.form.sheets[i], meat = s.kind === 'meat';
     let rows = s.rows; if (s.hub && !P.hubAll) rows = rows.filter(r => r.mine || filled(r, S.data[key(i, r)]));
     const v = x => x == null || x === '' ? '' : esc(typeof x === 'number' ? qty(x) : x);
-    const head = '<div class="p-head"><div><b>' + esc(S.sname) + '</b> · ' + esc(periodText()) + ' 실사</div><h2>' + esc(s.name) + (s.hub ? ' <small>' + (P.hubAll ? '전체 품목' : '우리 매장 품목') + ' ' + rows.length + '개</small>' : '') + '</h2><div class="p-who">실사일 &nbsp;&nbsp;&nbsp;&nbsp;월 &nbsp;&nbsp;&nbsp;&nbsp;일 &nbsp;·&nbsp; 담당 ________________</div></div>';
+    const run = esc(S.sname) + ' · ' + esc(periodText()) + ' 실사 · ' + esc(s.name);
+    const top = '<div class="p-top"><h2>' + esc(s.name) + '<small>' + (s.hub ? (P.hubAll ? '전체 품목 ' : '우리 매장 품목 ') : '') + rows.length + '개</small></h2><div class="p-meta"><b>' + esc(S.sname) + '</b><br>' + esc(periodText()) + ' 실사</div></div>' +
+      '<div class="p-sign"><span>실사일 <i></i>월 <i></i>일</span><span>실사자 <i class="w"></i></span><span>확인 <i class="w"></i></span></div>';
     let body = '', n = 0, cat = null;
     if (!meat) {
       rows.forEach(r => {
-        const e = S.data[key(i, r)] || {};
-        if (s.hub && r.cat !== cat) body += '<tr class="p-cat"><td colspan="4">' + esc(cat = r.cat) + '</td></tr>';
-        body += '<tr><td class="c">' + (++n) + '</td><td>' + esc(r.label) + (r.spec ? ' <small>' + esc(r.spec) + '</small>' : '') + '</td><td class="q">' + v(e.q) + '</td><td></td></tr>';
+        const e = S.data[key(i, r)] || {}, tagged = s.hub || /^\s*\[뚝심/.test(r.label);
+        if (s.hub && r.cat !== cat) { body += '<tr class="p-cat"><td colspan="5">' + esc(cat = r.cat) + '</td></tr>'; }
+        n++;
+        body += '<tr' + (n % 5 === 0 ? ' class="p-5"' : '') + '><td class="c">' + n + '</td><td class="nm">' + esc(tagged ? plainName(r.label) : r.label) + '</td><td class="sp">' + esc(r.spec || '') + '</td><td class="q"><b>' + v(e.q) + '</b>' + (r.unit ? '<u>' + esc(r.unit) + '</u>' : '') + '</td><td class="m"></td></tr>';
       });
-      for (let b = 0; b < 3; b++) body += '<tr class="p-blank"><td class="c"></td><td></td><td class="q"></td><td></td></tr>';
-      return '<section class="p-sheet">' + head + '<p class="p-foot">목록에 없는 품목은 맨 아래 빈 줄에 적어 두었다가, 화면에서 이름으로 찾아 넣어 주세요.</p><table class="p-t"><thead><tr><th class="c">No</th><th>품목 · 규격</th><th class="q">재고 수량</th><th class="m">비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
+      for (let b = 0; b < 3; b++) body += '<tr class="p-blank"><td class="c"></td><td class="nm"></td><td class="sp"></td><td class="q"></td><td class="m"></td></tr>';
+      return '<section class="p-sheet">' + top + '<p class="p-hint">' + (s.hub ? '수량 칸 오른쪽의 작은 글자는 세는 단위입니다. ' : '') + '목록에 없는 품목은 맨 아래 빈 줄에 적어 주세요.</p>' +
+        '<table class="p-t"><colgroup><col class="w-no"><col><col class="w-sp"><col class="w-q"><col class="w-m"></colgroup><thead><tr class="p-run"><th colspan="5">' + run + '</th></tr><tr><th>No</th><th>품목</th><th>규격</th><th>재고 수량</th><th>비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
     }
-    rows.forEach(r => {   // 육류: 작업 전·후 kg, 등심·안심은 상자별
+    // 육류: 작업 전·후 kg. 등심·안심처럼 상자별로 적는 부위는 부위 옆에 상자 줄을 묶어 둔다.
+    const anyP = rows.some(r => r.type === 'box' && r.boxPrice), nc = anyP ? 7 : 6;
+    rows.forEach(r => {
       const e = S.data[key(i, r)] || {}, sub = [r.spec, r.grade].filter(Boolean).join(' · ');
-      const nm = '<td class="c">' + (++n) + '</td><td>' + esc(r.label) + (sub ? ' <small>' + esc(sub) + '</small>' : '') + '</td><td class="c y">' + (r.yield != null ? esc(r.yield) : '') + '</td>';
-      if (r.type === 'q') body += '<tr>' + nm + '<td class="q" colspan="2">' + (e.q != null ? v(e.q) : '<i>재고</i>') + '</td><td></td></tr>';
-      else if (r.type === 'ab') body += '<tr>' + nm + '<td class="q' + (r.cells.a ? '' : ' x') + '">' + (r.cells.a ? v(e.a) : '–') + '</td><td class="q' + (r.cells.b ? '' : ' x') + '">' + (r.cells.b ? v(e.b) : '–') + '</td><td></td></tr>';
+      n++;
+      const nm = span => '<td class="c"' + span + '>' + n + '</td><td class="nm"' + span + '>' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td><td class="c y"' + span + '>' + (r.yield != null ? esc(r.yield) : '') + '</td>';
+      body += '<tbody class="p-grp">';
+      if (r.type === 'q') body += '<tr>' + nm('') + '<td class="x">–</td><td class="q" colspan="2"><i>재고 kg</i><b>' + v(e.q) + '</b></td>' + (anyP ? '<td class="x">–</td>' : '') + '</tr>';
+      else if (r.type === 'ab') body += '<tr>' + nm('') + '<td class="x">–</td><td class="q' + (r.cells.a ? '' : ' x') + '">' + (r.cells.a ? '<b>' + v(e.a) + '</b>' : '–') + '</td><td class="q' + (r.cells.b ? '' : ' x') + '">' + (r.cells.b ? '<b>' + v(e.b) + '</b>' : '–') + '</td>' + (anyP ? '<td class="x">–</td>' : '') + '</tr>';
       else {
-        const bx = e.boxes && e.boxes.length ? e.boxes : [], lines = Math.min(r.cells.length, Math.max(bx.length + 1, 4));
-        body += '<tr>' + nm + '<td class="q x" colspan="2">상자마다 아래 줄에</td><td></td></tr>';
-        for (let j = 0; j < lines; j++) { const b = bx[j] || {}; body += '<tr class="p-bx"><td></td><td class="r" colspan="2">상자 ' + (j + 1) + ' · 생산일 ' + (b.d ? esc(b.d) : '________') + '</td><td class="q">' + v(b.a) + '</td><td class="q">' + v(b.b) + '</td><td>' + (r.boxPrice ? 'kg 단가 ' + v(b.p) : '') + '</td></tr>'; }
+        const bx = e.boxes && e.boxes.length ? e.boxes : [], lines = Math.min(r.cells.length, Math.max(bx.length + 1, 4)), span = ' rowspan="' + lines + '"';
+        for (let j = 0; j < lines; j++) { const b = bx[j] || {};
+          body += '<tr' + (j ? ' class="p-sub"' : '') + '>' + (j === 0 ? nm(span) : '') + '<td class="d"><i>상자 ' + (j + 1) + '</i>' + (b.d ? esc(b.d) : '') + '</td><td class="q"><b>' + v(b.a) + '</b></td><td class="q"><b>' + v(b.b) + '</b></td>' + (anyP ? '<td class="q">' + (r.boxPrice ? '<b>' + v(b.p) + '</b>' : '') + '</td>' : '') + '</tr>'; }
       }
+      body += '</tbody>';
     });
-    return '<section class="p-sheet">' + head + '<p class="p-foot">작업 전: 손질하지 않은 고기 무게 · 작업 후: 손질한 고기 무게(kg)</p><table class="p-t"><thead><tr><th class="c">No</th><th>부위</th><th class="c y">수율</th><th class="q">작업 전(kg)</th><th class="q">작업 후(kg)</th><th class="m">비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
+    return '<section class="p-sheet">' + top + '<p class="p-hint">작업 전: 손질하지 않은 고기 무게 · 작업 후: 손질한 고기 무게(kg). 상자별로 적는 부위는 상자마다 생산일과 무게를 한 줄씩 적습니다.</p>' +
+      '<table class="p-t p-meat"><colgroup><col class="w-no"><col><col class="w-y"><col class="w-d"><col class="w-k"><col class="w-k">' + (anyP ? '<col class="w-k">' : '') + '</colgroup><thead><tr class="p-run"><th colspan="' + nc + '">' + run + '</th></tr><tr><th>No</th><th>부위</th><th>수율</th><th>생산일</th><th>작업 전(kg)</th><th>작업 후(kg)</th>' + (anyP ? '<th>kg 단가</th>' : '') + '</tr></thead>' + body + '</table></section>';
   }
   function openPrint(only) {
     if (!S.form) return;
