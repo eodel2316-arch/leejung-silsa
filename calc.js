@@ -178,6 +178,29 @@
   };
   Engine.BUSY = {};
 
-  var api = { parse: parse, walk: walk, cellsOfRange: cellsOfRange, evaluate: evaluate, Engine: Engine, Err: Err, isErr: isErr, supported: supported, colNo: colNo, colName: colName };
+  // 허브패스 공통 목록 시트의 칸(단가 · 수량 입력칸 · 금액 = 단가×수량 · 맨 아래 합계)을 계산 묶음에 넣는다.
+  // 품목이 800개가 넘어 양식에 담아 두면 무거우므로, 양식에는 품목 줄만 두고 쓸 때 이 함수로 칸을 만든다.
+  function addHub(model, sheets) {
+    sheets.forEach(function (s, i) {
+      if (!s.hub) return;
+      s.rows.forEach(function (x) { model.cells[i + '!' + s.cols.price + x.r] = x.price; model.cells[i + '!' + s.cols.qty + x.r] = { i: 1 }; model.cells[i + '!' + s.cols.amt + x.r] = '=' + s.cols.price + x.r + '*' + s.cols.qty + x.r; });
+      model.cells[i + '!' + s.totalCell] = '=SUM(' + s.cols.amt + '2:' + s.cols.amt + (s.rows.length + 1) + ')';
+    });
+    return model;
+  }
+  // 옛 양식으로 저장된 입력값을 지금 양식에 맞춘다: 공통 목록으로 옮긴 품목의 옛 이름('시트순번:행')을 'h:품목코드'로 바꾼다.
+  // 같은 품목으로 가는 옛 줄이 둘이면 더하고, 새 이름으로 이미 넣은 값이 있으면 그 값을 둔다. 바꾼 줄 수를 돌려준다.
+  function migrate(form, data) {
+    var map = form && form.moved, add = {}, n = 0;
+    if (!map || !data) return 0;
+    Object.keys(data).forEach(function (k) {
+      var code = map[k]; if (code == null) return;
+      var e = data[k]; delete data[k]; n++;
+      if (e && typeof e.q === 'number') add[code] = (add[code] || 0) + e.q;
+    });
+    Object.keys(add).forEach(function (code) { var t = 'h:' + code; if (!(data[t] && data[t].q != null)) data[t] = { q: add[code] }; });
+    return n;
+  }
+  var api = { addHub: addHub, migrate: migrate, parse: parse, walk: walk, cellsOfRange: cellsOfRange, evaluate: evaluate, Engine: Engine, Err: Err, isErr: isErr, supported: supported, colNo: colNo, colName: colName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(typeof window !== 'undefined' ? window : this);

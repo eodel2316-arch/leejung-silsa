@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const CFG = window.APP_CONFIG, DEMO = !CFG.API_URL, $app = document.getElementById('app'), Calc = window.Calc;
+  const APP_V = 2;   // 화면 판 번호: 저장소는 이보다 새 판의 양식을 내주지 않고 새로 고침을 안내한다(옛 화면이 새 양식을 잘못 다루지 않게)
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
   const won = v => typeof v === 'number' ? Math.round(v).toLocaleString('ko-KR') : (v == null || v === '' || Calc.isErr(v) ? '–' : String(v));
@@ -11,7 +12,7 @@
   const nv = v => v == null ? '' : String(v);
 
   // ---------- 상태 ----------
-  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0 };
+  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false };
   (function initPeriod() {
     const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     let y = d.getFullYear(), m = d.getMonth() + 1, round = '최종';
@@ -25,7 +26,7 @@
   // ---------- 저장소 연결 ----------
   async function call(req) {
     if (DEMO) return demo(req);
-    const res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: S.ses && S.ses.token }, req)) });
+    const res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: S.ses && S.ses.token, v: APP_V }, req)) });
     const out = await res.json();
     if (!out.ok) { const e = new Error(out.error || '요청에 실패했습니다.'); e.code = out.code; throw e; }
     return out;
@@ -49,7 +50,9 @@
   function setSession(s, remember) { LS.del('silsa.session'); try { sessionStorage.removeItem('silsa.session'); } catch (e) {} if (s) { if (remember === false) { try { sessionStorage.setItem('silsa.session', JSON.stringify(s)); } catch (e) {} } else LS.set('silsa.session', s); } S.ses = s; }
 
   // ---------- 입력값·계산 ----------
-  const key = (si, r) => si + ':' + r;
+  // 입력값 이름: 매장 엑셀 시트의 줄은 '시트순번:행', 허브패스 공통 목록은 'h:품목코드'(목록이 바뀌어도 값이 따라가게)
+  const key = (si, r) => r && typeof r === 'object' ? (r.code ? 'h:' + r.code : si + ':' + r.r) : si + ':' + r;
+  let ROWS = {};   // 입력값 이름 → { si, r }
   const draftKey = () => 'silsa.draft.' + [S.month, S.round, S.sid].join('|');
   const num = (v, neg) => { if (v == null) return null; const t = String(v).replace(/,/g, '').trim(); if (t === '') return null; const n = Number(t); return isFinite(n) && (neg || n >= 0) ? n : NaN; };
   function filled(row, e) { // 이 줄을 셌는가
@@ -60,7 +63,7 @@
   }
   function counts(si) {
     let all = 0, done = 0;
-    S.form.sheets.forEach((s, i) => { if (si != null && i !== si) return; s.rows.forEach(r => { all++; if (filled(r, S.data[key(i, r.r)])) done++; }); });
+    S.form.sheets.forEach((s, i) => { if (si != null && i !== si) return; s.rows.forEach(r => { const f = filled(r, S.data[key(i, r)]); if (s.hub && !r.mine && !f) return; all++; if (f) done++; }); });   // 공통 목록은 우리 매장이 산 품목(과 넣은 품목)만 센다
     return { all, done };
   }
   // 엑셀 수식 계산기에 입력칸 값을 이어 준다
@@ -69,9 +72,11 @@
   const prevDefault = () => { const f = S.form; return f && f.month.prev && f.ym && f.stockV != null && nextYm(f.ym) === S.month ? Math.round(f.stockV) : null; };
   function mval(c) { const e = S.data['m:' + c]; return e && e.q != null ? e.q : null; }
   function buildCalc() {
-    IN = {};
+    IN = {}; ROWS = {};
+    Calc.addHub(S.form.model, S.form.sheets);
     S.form.sheets.forEach((s, i) => s.rows.forEach(r => {
-      const k = key(i, r.r), get = f => () => { const e = S.data[k]; return e && e[f] != null ? e[f] : null; };
+      const k = key(i, r), get = f => () => { const e = S.data[k]; return e && e[f] != null ? e[f] : null; };
+      ROWS[k] = { si: i, r: r };
       if (r.type === 'q') IN[i + '!' + r.cells.q] = get('q');
       else if (r.type === 'ab') { if (r.cells.a) IN[i + '!' + r.cells.a] = get('a'); if (r.cells.b) IN[i + '!' + r.cells.b] = get('b'); }
       else r.cells.forEach((c, j) => { const bx = f => () => { const e = S.data[k], b = e && e.boxes && e.boxes[j]; return b && b[f] != null ? b[f] : null; }; IN[i + '!' + c.a] = bx('a'); IN[i + '!' + c.b] = bx('b'); if (c.p) IN[i + '!' + c.p] = bx('p'); });
@@ -106,7 +111,7 @@
     clearTimeout(touch.tm);
     const body = JSON.parse(JSON.stringify(S.data));
     if (submit) {
-      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r.r), e = body[k]; if (!filled(r, e)) body[k] = r.type === 'q' ? { q: 0 } : r.type === 'ab' ? { a: 0, b: 0 } : { boxes: [], z: 1 }; })); // 안 넣은 품목은 재고 0
+      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r), e = body[k]; if (s.hub && !r.mine) return; if (!filled(r, e)) body[k] = r.type === 'q' ? { q: 0 } : r.type === 'ab' ? { a: 0, b: 0 } : { boxes: [], z: 1 }; })); // 안 넣은 품목은 재고 0 (공통 목록에서 우리 매장이 안 산 품목은 그냥 비워 둔다)
     }
     paintSave('저장 중…');
     const F = keyFigures(), n = x => { const v = x ? V('M!' + x.c) : null; return typeof v === 'number' && isFinite(v) ? v : null; };
@@ -162,12 +167,20 @@
     return head + '<div class="shell" data-pane="' + S.pane + '"><nav class="side">' + sideHtml() + '</nav><section class="main"><div class="sumry" id="sumry">' + sumryHtml() + '</div><div class="work" id="work">' + workHtml() + '</div></section></div>' +
       '<div class="foot only-m' + (S.pane === 'work' ? '' : ' hide') + '"><div class="foot-in"><span class="sum" id="sh-sum"></span><button class="btn btn-line" data-act="next-tab">' + esc(nextLabel()) + '</button></div></div>';
   }
-  const tabOrder = () => S.form.sheets.map((s, i) => i).concat(['m']);
+  // 탭 순서: 매장 엑셀의 시트 순서대로. 공통 목록(허브패스) 탭은 품목을 옮겨 온 시트 자리에 먼저 보이고, 줄이 하나도 안 남은 시트는 숨긴다.
+  // (시트 순번은 입력값 이름에 쓰이므로 양식 안의 순서는 그대로 두고, 보이는 순서만 여기서 정한다)
+  function sheetOrder() {
+    const sh = S.form.sheets, hi = sh.findIndex(s => s.hub), out = [];
+    sh.forEach((s, i) => { if (i === hi) return; if (hi >= 0 && sh[hi].after === i) out.push(hi); if (s.rows.length) out.push(i); });
+    if (hi >= 0 && out.indexOf(hi) < 0) out.push(hi);
+    return out;
+  }
+  const tabOrder = () => sheetOrder().concat(['m']);
   function nextLabel() { const o = tabOrder(), i = o.indexOf(S.tab), n = o[i + 1]; return n == null ? '처음 화면으로' : '다음: ' + (n === 'm' ? '월말 원가' : S.form.sheets[n].name); }
   function sideHtml() {
     return periodBox() +
       '<p class="state" id="st-line">' + stateHtml() + '</p>' +
-      '<div class="card tabs">' + S.form.sheets.map((s, i) => { const k = counts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(s.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(sheetAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
+      '<div class="card tabs">' + sheetOrder().map(i => { const s = S.form.sheets[i], k = counts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(s.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(sheetAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
       '<button class="tab tab-m' + (S.tab === 'm' ? ' cur' : '') + '" data-act="open-tab" data-i="m"><span class="mid"><b>월말 원가</b><span class="amt" data-tabsub>' + (S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인') + '</span></span><span class="cnt rate" data-tabrate>' + rateText() + '</span><span class="go only-m">›</span></button></div>' +
       '<label class="fld"><span>입력자 이름</span><input id="hm-name" value="' + esc(S.name) + '" placeholder="예: 홍길동 점장" maxlength="30"></label>' +
       '<button class="btn btn-main" data-act="ask-submit">' + (S.status === '제출' && !S.dirty ? '다시 제출' : '본사에 제출') + '</button>' +
@@ -198,7 +211,10 @@
   function workHtml() {
     if (S.tab === 'm') return monthHtml();
     const s = S.form.sheets[S.tab], meat = s.kind === 'meat';
-    return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off"><button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button></div>' +
+    const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s.hub ? s.rows.filter(r => r.mine).length : 0;
+    return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (s.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button></div>' +
+      (s.hub ? '<p class="hqnote">전 매장 공통 목록입니다(허브패스 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목 ' + s.rows.length + '개). 우리 매장 품목 ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다. <span id="hub-n"></span></p>' : '') +
+      (s.left ? '<p class="hqnote">허브패스로 받는 품목은 「식자재 재고조사(허브패스)」 탭으로 옮겼습니다. 여기에는 그 목록에 없는 품목만 남아 있습니다.</p>' : '') +
       '<div class="thead only-pc ' + (meat ? 'k-meat' : 'k-list') + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
       '<div class="list ' + (meat ? 'k-meat' : 'k-list') + '" id="sh-list"></div>' +
       '<div class="total"><span>이 시트 재고 금액</span><b id="sh-total"></b></div>' +
@@ -206,7 +222,7 @@
       '<p class="hint only-pc">Enter·↓ 다음 줄, ↑ 윗줄. 엑셀에서 여러 줄을 복사해 붙여 넣으면 아래로 차례로 들어갑니다.</p>';
   }
   function rowHtml(si, r) {
-    const s = S.form.sheets[si], k = key(si, r.r), e = S.data[k] || {}, has = filled(r, e), meat = s.kind === 'meat';
+    const s = S.form.sheets[si], k = key(si, r), e = S.data[k] || {}, has = filled(r, e), meat = s.kind === 'meat';
     const sub = [r.spec, r.grade].filter(Boolean).join(' · ');
     const nm = '<div class="nm">' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
     const pr = '<div class="pr">' + (r.price != null ? won(r.price) : '') + '</div>';
@@ -230,8 +246,11 @@
   const qtText = (si, r) => { const v = rowQty(si, r); return typeof v === 'number' && v ? qty(v) + '<small> kg</small>' : ''; };
   function paintList() {
     const s = S.form.sheets[S.tab], q = S.q.trim().toLowerCase(), el = document.getElementById('sh-list'); if (!el) return;
-    const rows = s.rows.filter(r => (!q || (r.label + ' ' + (r.spec || '')).toLowerCase().includes(q)) && (!S.onlyEmpty || !filled(r, S.data[key(S.tab, r.r)])));
-    el.innerHTML = rows.length ? rows.map(r => rowHtml(S.tab, r)).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
+    // 공통 목록: 찾는 말이 없으면 우리 매장이 산 품목(과 이미 넣은 품목)만 먼저 보인다. 「전체 품목」을 켜거나 이름으로 찾으면 전부 보인다.
+    const rows = s.rows.filter(r => { const f = filled(r, S.data[key(S.tab, r)]); return (!q || (r.label + ' ' + (r.spec || '')).toLowerCase().includes(q)) && (!S.onlyEmpty || !f) && (!s.hub || S.hubAll || q || r.mine || f); });
+    let cat = null;
+    el.innerHTML = rows.length ? rows.map(r => (s.hub && r.cat !== cat ? '<div class="sect">' + esc(cat = r.cat) + '</div>' : '') + rowHtml(S.tab, r)).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
+    const hn = document.getElementById('hub-n'); if (hn) hn.textContent = rows.length + '개 보임';
     paintSum();
   }
   function paintSum() {
@@ -278,7 +297,7 @@
   // 입력이 바뀐 뒤: 다시 계산하고 바뀌는 곳만 고친다
   function refresh(k) {
     ENG.reset();
-    if (k && S.tab !== 'm') { const it = document.querySelector('.item[data-k="' + k + '"]'), parts = k.split(':'), si = +parts[0], r = S.form.sheets[si].rows.find(x => x.r === +parts[1]);
+    if (k && S.tab !== 'm') { const it = document.querySelector('.item[data-k="' + k + '"]'), o = ROWS[k], si = o && o.si, r = o && o.r;
       if (it && r) { it.classList.toggle('has', filled(r, S.data[k])); const a = it.querySelector('[data-am]'); if (a) a.innerHTML = amText(si, r); const t = it.querySelector('[data-qt]'); if (t) t.innerHTML = qtText(si, r); } }
     S.form.sheets.forEach((s, i) => { const c = counts(i), n = document.querySelector('[data-tabcnt="' + i + '"]'); if (n) { n.textContent = c.done + ' / ' + c.all; n.classList.toggle('full', c.done === c.all); } const a = document.querySelector('[data-tabamt="' + i + '"]'); if (a) a.textContent = won(sheetAmt(i)) + '원'; const m = document.querySelector('[data-meter="' + i + '"]'); if (m) m.style.width = (c.all ? Math.round(c.done / c.all * 100) : 0) + '%'; });
     const tr = document.querySelector('[data-tabrate]'); if (tr) tr.textContent = rateText();
@@ -299,9 +318,11 @@
       const [f, d] = await Promise.all([call({ action: 'form', storeId: sid }), call({ action: 'load', month: S.month, round: S.round, storeId: sid })]);
       S.form = f.form; S.data = d.data || {}; S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
       S.hq = d.hq || null; S.hqChecked = Date.now();
-      buildCalc();
+      buildCalc(); S.tab = tabOrder()[0];
       const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그것부터
-      if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; save(false).catch(() => {}); }
+      if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; }
+      Calc.migrate(S.form, S.data); ENG.reset();   // 옛 양식으로 저장된 값의 이름을 지금 양식에 맞춘다(화면에서만 — 고쳐서 저장하면 새 이름으로 저장된다. 본사 PC도 받을 때 같은 식으로 맞춘다)
+      if (S.dirty) save(false).catch(() => {});
       else if (S.savedAt) S.saveMsg = '저장됨 ' + String(S.savedAt).slice(11, 16);
     } catch (e) { if (e.code === 'AUTH') { setSession(null); return go('login', { err: e.message }); } S.err = e.message; }
     render();
@@ -324,7 +345,7 @@
   async function leaveData() { if (S.dirty && S.form) { try { await save(false); } catch (e) {} } }
   function enter() { if (S.ses.role === 'hq') loadHq(); else openStore(S.ses.storeId, S.ses.name); }
   function reenter() { if (S.view === 'hq') loadHq(); else openStore(S.sid, S.sname); }
-  function showTab(t) { S.tab = t; S.q = ''; S.onlyEmpty = false; S.pane = 'work'; render(); window.scrollTo(0, 0); }
+  function showTab(t) { S.tab = t; S.q = ''; S.onlyEmpty = false; S.hubAll = false; S.pane = 'work'; render(); window.scrollTo(0, 0); }
 
   // ---------- 누름·입력 ----------
   document.addEventListener('click', async ev => {
@@ -344,10 +365,11 @@
     else if (act === 'back-home') { S.pane = 'home'; render(); window.scrollTo(0, 0); }
     else if (act === 'next-tab') { const o = tabOrder(), n = o[o.indexOf(S.tab) + 1]; if (n == null) { S.pane = 'home'; render(); window.scrollTo(0, 0); } else showTab(n); }
     else if (act === 'only-empty') { S.onlyEmpty = !S.onlyEmpty; b.classList.toggle('on', S.onlyEmpty); paintList(); }
+    else if (act === 'hub-all') { S.hubAll = !S.hubAll; b.classList.toggle('on', S.hubAll); paintList(); }
     else if (act === 'add-box' || act === 'del-box') {
       const it = b.closest('.item'), k = it.dataset.k, e = S.data[k] = S.data[k] || {}; e.boxes = e.boxes || [];
       if (act === 'add-box') { e.boxes.push({ d: '', a: null, b: null }); delete e.z; } else e.boxes.splice(+b.closest('.box').dataset.i, 1);
-      touch(); ENG.reset(); const r = S.form.sheets[S.tab].rows.find(x => key(S.tab, x.r) === k); it.outerHTML = rowHtml(S.tab, r); refresh(k);
+      touch(); ENG.reset(); const r = ROWS[k].r; it.outerHTML = rowHtml(S.tab, r); refresh(k);
       if (act === 'add-box') { const n = document.querySelector('.item[data-k="' + k + '"] .box:last-of-type input[data-f="a"]'); if (n) n.focus(); }
     }
     else if (act === 'hq-refresh') { b.disabled = true; const t0 = b.textContent; b.textContent = '확인 중…'; const ch = await refreshHq(); const nb = document.querySelector('[data-act=hq-refresh]'); if (nb) { nb.disabled = false; nb.textContent = ch ? '새 자료를 받았습니다' : (S.hq ? '새 자료 없음' : '아직 없음'); setTimeout(() => { const z = document.querySelector('[data-act=hq-refresh]'); if (z) z.textContent = t0; }, 2500); } }
@@ -364,7 +386,7 @@
     }
     else if (act === 'demo-fill') { // 시험용: 양식에 들어 있는 엑셀 값을 그대로 채워 엑셀과 같은 원가가 나오는지 본다
       const D = {};
-      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r.r), n = r.now || []; const f = v => typeof v === 'number' ? v : (v != null && v !== '' && isFinite(+v) ? +v : null);
+      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r), n = r.now || []; const f = v => typeof v === 'number' ? v : (v != null && v !== '' && isFinite(+v) ? +v : null);
         if (r.type === 'q') { if (f(n[0]) != null) D[k] = { q: f(n[0]) }; } else if (r.type === 'ab') { if (f(n[0]) != null || f(n[1]) != null) D[k] = { a: f(n[0]), b: f(n[1]) }; }
         else if (n.length) D[k] = { boxes: n.map(x => { const o = { d: typeof x[0] === 'number' ? new Date(Math.round((x[0] - 25569) * 864e5)).toISOString().slice(0, 10) : '', a: f(x[1]), b: f(x[2]) }; if (r.boxPrice) o.p = f(x[3]); return o; }) }; }));
       S.form.month.rows.forEach(x => { if (x.k === 'in' && typeof x.now === 'number') D['m:' + x.c] = { q: x.now }; });
