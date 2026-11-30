@@ -213,8 +213,8 @@
     const s = S.form.sheets[S.tab], meat = s.kind === 'meat';
     const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s.hub ? s.rows.filter(r => r.mine).length : 0;
     return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (s.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button></div>' +
-      (s.hub ? '<p class="hqnote">전 매장 공통 목록입니다(허브패스 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목 ' + s.rows.length + '개). 우리 매장 품목 ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다. <span id="hub-n"></span></p>' : '') +
-      (s.left ? '<p class="hqnote">허브패스로 받는 품목은 「식자재 재고조사(허브패스)」 탭으로 옮겼습니다. 여기에는 그 목록에 없는 품목만 남아 있습니다.</p>' : '') +
+      (s.hub ? '<p class="hqnote">전 매장 공통 목록입니다(허브패스 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목 ' + (s.all || s.rows.length) + '개' + (s.dropN ? ' 가운데, 우리 매장의 현대그린푸드·음주류 시트에 이미 있는 ' + s.dropN + '개는 두 번 세지 않게 뺐습니다' : '') + '). 우리 매장 품목 ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다. <span id="hub-n"></span></p>' : '') +
+      (s.left ? '<p class="hqnote">허브패스로 받는 품목은 「식자재 재고조사(허브패스)」 탭으로 옮겼습니다. 여기에는 그 탭에 없는 품목만 남아 있습니다(같은 품목은 한 곳에서만 셉니다).</p>' : '') +
       '<div class="thead only-pc ' + (meat ? 'k-meat' : 'k-list') + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
       '<div class="list ' + (meat ? 'k-meat' : 'k-list') + '" id="sh-list"></div>' +
       '<div class="total"><span>이 시트 재고 금액</span><b id="sh-total"></b></div>' +
