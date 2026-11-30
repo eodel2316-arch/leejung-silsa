@@ -73,7 +73,7 @@
     S.form.sheets.forEach((s, i) => s.rows.forEach(r => {
       const k = key(i, r.r), get = f => () => { const e = S.data[k]; return e && e[f] != null ? e[f] : null; };
       if (r.type === 'q') IN[i + '!' + r.cells.q] = get('q');
-      else if (r.type === 'ab') { IN[i + '!' + r.cells.a] = get('a'); IN[i + '!' + r.cells.b] = get('b'); }
+      else if (r.type === 'ab') { if (r.cells.a) IN[i + '!' + r.cells.a] = get('a'); if (r.cells.b) IN[i + '!' + r.cells.b] = get('b'); }
       else r.cells.forEach((c, j) => { const bx = f => () => { const e = S.data[k], b = e && e.boxes && e.boxes[j]; return b && b[f] != null ? b[f] : null; }; IN[i + '!' + c.a] = bx('a'); IN[i + '!' + c.b] = bx('b'); if (c.p) IN[i + '!' + c.p] = bx('p'); });
     }));
     S.form.month.rows.forEach(x => { if (x.k === 'in') IN['M!' + x.c] = () => mval(x.c); });
@@ -198,7 +198,9 @@
     const yl = '<div class="yl">' + (r.yield != null ? esc(r.yield) : '') + '</div>';
     if (r.type === 'q') return open('t-mq') + nm + yl + pr + '<div class="in iq"><input class="num" inputmode="decimal" data-f="q" value="' + nv(e.q) + '" aria-label="' + esc(r.label) + ' 재고" placeholder="재고"></div>' + am + '</div>';
     const qt = '<div class="qt" data-qt="' + k + '">' + qtText(si, r) + '</div>';
-    if (r.type === 'ab') return open('t-ab') + nm + yl + pr + '<label class="in ia"><span>작업 전 kg</span><input class="num" inputmode="decimal" data-f="a" value="' + nv(e.a) + '"></label><label class="in ib"><span>작업 후 kg</span><input class="num" inputmode="decimal" data-f="b" value="' + nv(e.b) + '"></label>' + qt + am + '</div>';
+    if (r.type === 'ab') return open('t-ab') + nm + yl + pr + // 작업 전·후 가운데 엑셀이 쓰는 칸만 입력칸으로
+      (r.cells.a ? '<label class="in ia"><span>작업 전 kg</span><input class="num" inputmode="decimal" data-f="a" value="' + nv(e.a) + '"></label>' : '<div class="in ia"></div>') +
+      (r.cells.b ? '<label class="in ib"><span>작업 후 kg</span><input class="num" inputmode="decimal" data-f="b" value="' + nv(e.b) + '"></label>' : '<div class="in ib"></div>') + qt + am + '</div>';
     const boxes = e.boxes && e.boxes.length ? e.boxes : [], cap = r.cells.length;
     return open('t-box') + nm + yl + pr + qt + am + '<div class="boxes">' + boxes.map((b, i) =>
       '<div class="box' + (r.boxPrice ? ' bp' : '') + '" data-i="' + i + '"><label><span>생산일</span><input type="date" data-f="d" value="' + esc(b.d || '') + '"></label><label><span>작업 전 kg</span><input class="num" inputmode="decimal" data-f="a" value="' + nv(b.a) + '"></label><label><span>작업 후 kg</span><input class="num" inputmode="decimal" data-f="b" value="' + nv(b.b) + '"></label>' +
