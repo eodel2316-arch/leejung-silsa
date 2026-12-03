@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const CFG = window.APP_CONFIG, DEMO = !CFG.API_URL, $app = document.getElementById('app'), Calc = window.Calc;
-  const APP_V = 2;   // 화면 판 번호: 저장소는 이보다 새 판의 양식을 내주지 않고 새로 고침을 안내한다(옛 화면이 새 양식을 잘못 다루지 않게)
+  const APP_V = 3;   // 화면 판 번호: 저장소는 이보다 새 판의 양식을 내주지 않고 새로 고침을 안내한다(옛 화면이 새 양식을 잘못 다루지 않게). 3 = 탭 4묶음·회차 3개(2026-12-03)
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} } };
   const won = v => typeof v === 'number' ? Math.round(v).toLocaleString('ko-KR') : (v == null || v === '' || Calc.isErr(v) ? '–' : String(v));
@@ -13,11 +13,14 @@
 
   // ---------- 상태 ----------
   const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false };
+  // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야")
+  const ROUNDS = [['1차', '15일'], ['2차', '말일 이틀 전'], ['최종', '말일']];
   (function initPeriod() {
-    const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const d = new Date(), day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     let y = d.getFullYear(), m = d.getMonth() + 1, round = '최종';
-    if (d.getDate() <= 7) { m--; if (!m) { m = 12; y--; } }           // 월초에는 지난달 최종 실사를 넣는 중
-    else if (d.getDate() < last) round = '1차';                        // 말일 전에는 1차(말일 이틀 전 기준)
+    if (day <= 7) { m--; if (!m) { m = 12; y--; } }           // 월초에는 지난달 최종 실사를 넣는 중
+    else if (day <= 22) round = '1차';                          // 15일 실사
+    else if (day < last) round = '2차';                         // 말일 이틀 전 실사
     S.month = y + '-' + String(m).padStart(2, '0'); S.round = round;
   })();
   const nextYm = ym => { let y = +ym.slice(0, 4), m = +ym.slice(5) + 1; if (m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); };
@@ -62,6 +65,7 @@
     return !!e.z || (e.boxes || []).some(b => b.a != null || b.b != null);
   }
   function counts(si) {
+    if (si == null && VIEW.length) { let all = 0, done = 0; VIEW.forEach((g, i) => { const c = gcounts(i); all += c.all; done += c.done; }); return { all, done }; }   // 탭 묶음 기준(안 보이는 줄은 빼고)
     let all = 0, done = 0;
     S.form.sheets.forEach((s, i) => { if (si != null && i !== si) return; s.rows.forEach(r => { const f = filled(r, S.data[key(i, r)]); if (s.hub && !r.mine && !f) return; all++; if (f) done++; }); });   // 공통 목록은 우리 매장이 산 품목(과 넣은 품목)만 센다
     return { all, done };
@@ -147,15 +151,17 @@
   }
   function periodBox() {
     return '<div class="period"><label><span>실사 월</span><input type="month" id="pd-month" value="' + S.month + '"></label>' +
-      '<div class="seg" role="group" aria-label="회차"><button data-act="round" data-v="1차" class="' + (S.round === '1차' ? 'on' : '') + '"><b>1차</b><small>말일 이틀 전</small></button><button data-act="round" data-v="최종" class="' + (S.round === '최종' ? 'on' : '') + '"><b>최종</b><small>말일</small></button></div></div>';
+      '<div class="seg" role="group" aria-label="회차">' + ROUNDS.map(x => '<button data-act="round" data-v="' + x[0] + '" class="' + (S.round === x[0] ? 'on' : '') + '"><b>' + x[0] + '</b><small>' + x[1] + '</small></button>').join('') + '</div></div>';
   }
-  function tag(st) { return st === '제출' ? '<span class="tag done">제출 완료</span>' : st ? '<span class="tag edit">' + esc(st) + '</span>' : '<span class="tag">미입력</span>'; }
+  // 「본사에 제출」은 화면에서 「확정」으로 부른다(2026-12-03 사용자). 저장소에 적히는 상태 값('제출'·'제출 후 수정 중')은 그대로 둔다.
+  const stText = st => st === '제출' ? '확정' : st === '제출 후 수정 중' ? '확정 후 수정 중' : st;
+  function tag(st) { return st === '제출' ? '<span class="tag done">확정</span>' : st ? '<span class="tag edit">' + esc(stText(st)) + '</span>' : '<span class="tag">미입력</span>'; }
   function vHq() {
     const rows = S.hqRows || [];
     return bar('월말 실사 현황', '본사 · ' + periodText(), null, '<button class="bar-out" data-act="logout">로그아웃</button>') + '<main class="page hq">' + periodBox() +
-      '<p class="hint">제출 ' + rows.filter(r => r.status === '제출').length + '곳 / 전체 ' + rows.length + '곳. 매장을 누르면 입력 내용과 원가를 볼 수 있습니다.</p>' +
+      '<p class="hint">확정 ' + rows.filter(r => r.status === '제출').length + '곳 / 전체 ' + rows.length + '곳. 매장을 누르면 입력 내용과 원가를 볼 수 있습니다.</p>' +
       '<div class="card">' + (S.hqRows ? rows.map(r => '<button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
-        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 제출 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
+        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 확정 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
       '<p class="err">' + esc(S.err) + '</p></main>';
   }
 
@@ -167,29 +173,50 @@
     return head + '<div class="shell" data-pane="' + S.pane + '"><nav class="side">' + sideHtml() + '</nav><section class="main"><div class="sumry" id="sumry">' + sumryHtml() + '</div><div class="work" id="work">' + workHtml() + '</div></section></div>' +
       '<div class="foot only-m' + (S.pane === 'work' ? '' : ' hide') + '"><div class="foot-in"><span class="sum" id="sh-sum"></span><button class="btn btn-line" data-act="next-tab">' + esc(nextLabel()) + '</button></div></div>';
   }
-  // 탭 순서: 매장 엑셀의 시트 순서대로. 공통 목록(허브패스) 탭은 품목을 옮겨 온 시트 자리에 먼저 보이고, 줄이 하나도 안 남은 시트는 숨긴다.
-  // (시트 순번은 입력값 이름에 쓰이므로 양식 안의 순서는 그대로 두고, 보이는 순서만 여기서 정한다)
+  // 옛 양식(묶음 없음)의 탭 순서: 매장 엑셀의 시트 순서대로. 공통 목록(허브패스) 탭은 품목을 옮겨 온 시트 자리에 먼저 보이고, 줄이 하나도 안 남은 시트는 숨긴다.
   function sheetOrder() {
     const sh = S.form.sheets, hi = sh.findIndex(s => s.hub), out = [];
     sh.forEach((s, i) => { if (i === hi) return; if (hi >= 0 && sh[hi].after === i) out.push(hi); if (s.rows.length) out.push(i); });
     if (hi >= 0 && out.indexOf(hi) < 0) out.push(hi);
     return out;
   }
-  const tabOrder = () => sheetOrder().concat(['m']);
-  function nextLabel() { const o = tabOrder(), i = o.indexOf(S.tab), n = o[i + 1]; return n == null ? '처음 화면으로' : '다음: ' + (n === 'm' ? '월말 원가' : S.form.sheets[n].name); }
+  // ---------- 화면 탭 = 묶음 (2026-12-03 사용자: "식자재 1,2 합치고 육류, 비젼유통(허브패스), 현대그린푸드, 음주류 순으로") ----------
+  // 양식에 묶음(form.view: [{ name, kind, hub, keys: [입력값 이름…], sect: { 이름: 소제목 } }])이 있으면 그대로 보여 준다.
+  // 묶음은 보이는 방식만 바꾼다: 입력값 이름('시트순번:행'·'h:품목코드')과 엑셀에 적히는 자리는 매장 시트 그대로다.
+  // 옛 양식이면 시트 하나를 한 탭으로 본다. 묶음에 안 든 줄이 있으면(있으면 안 되지만) 마지막 목록 탭 맨 아래 「기타」로 붙인다.
+  let VIEW = [];
+  function buildView() {
+    const f = S.form, used = new Set(f.viewHide || []);   // viewHide: 품목이 아닌 합계 줄 등 탭에 안 보일 줄
+    if (f.view && f.view.length) {
+      VIEW = f.view.map(g => ({ name: g.name, kind: g.kind || 'list', hub: !!g.hub, rows: (g.keys || []).map(k => { const o = ROWS[k]; if (!o || used.has(k)) return null; used.add(k); return { k, si: o.si, r: o.r, sect: (g.sect && g.sect[k]) || '' }; }).filter(Boolean) }));
+      const rest = Object.keys(ROWS).filter(k => !used.has(k));
+      if (rest.length) { let g = VIEW.slice().reverse().find(x => x.kind === 'list'); if (!g) VIEW.push(g = { name: '기타', kind: 'list', hub: false, rows: [] }); rest.forEach(k => g.rows.push({ k, si: ROWS[k].si, r: ROWS[k].r, sect: '기타' })); }
+      VIEW = VIEW.filter(g => g.rows.length);
+    } else VIEW = sheetOrder().map(i => { const s = f.sheets[i]; return { name: s.name, kind: s.kind || 'list', hub: !!s.hub, left: !!s.left, rows: s.rows.map(r => ({ k: key(i, r), si: i, r, sect: '' })) }; });
+  }
+  const isHubRow = o => !!S.form.sheets[o.si].hub;
+  function gcounts(g) { // 탭 하나의 입력 줄 수(공통 목록은 우리 매장 품목과 넣은 품목만)
+    let all = 0, done = 0;
+    (VIEW[g] ? VIEW[g].rows : []).forEach(o => { const f = filled(o.r, S.data[o.k]); if (isHubRow(o) && !o.r.mine && !f) return; all++; if (f) done++; });
+    return { all, done };
+  }
+  const groupAmt = g => (VIEW[g] ? VIEW[g].rows : []).reduce((t, o) => { const v = rowAmt(o.si, o.r); return t + (typeof v === 'number' ? v : 0); }, 0);
+  const hubSheet = () => S.form.sheets.find(s => s.hub);
+  const tabOrder = () => VIEW.map((g, i) => i).concat(['m']);
+  function nextLabel() { const o = tabOrder(), i = o.indexOf(S.tab), n = o[i + 1]; return n == null ? '처음 화면으로' : '다음: ' + (n === 'm' ? '월말 원가' : VIEW[n].name); }
   function sideHtml() {
     return periodBox() +
       '<p class="state" id="st-line">' + stateHtml() + '</p>' +
-      '<div class="card tabs">' + sheetOrder().map(i => { const s = S.form.sheets[i], k = counts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(s.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(sheetAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
+      '<div class="card tabs">' + VIEW.map((g, i) => { const k = gcounts(i); return '<button class="tab' + (S.tab === i ? ' cur' : '') + '" data-act="open-tab" data-i="' + i + '"><span class="mid"><b>' + esc(g.name) + '</b><span class="meter"><i data-meter="' + i + '" style="width:' + (k.all ? Math.round(k.done / k.all * 100) : 0) + '%"></i></span><span class="amt" data-tabamt="' + i + '">' + won(groupAmt(i)) + '원</span></span><span class="cnt' + (k.done === k.all ? ' full' : '') + '" data-tabcnt="' + i + '">' + k.done + ' / ' + k.all + '</span><span class="go only-m">›</span></button>'; }).join('') +
       '<button class="tab tab-m' + (S.tab === 'm' ? ' cur' : '') + '" data-act="open-tab" data-i="m"><span class="mid"><b>월말 원가</b><span class="amt" data-tabsub>' + (S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인') + '</span></span><span class="cnt rate" data-tabrate>' + rateText() + '</span><span class="go only-m">›</span></button></div>' +
       '<button class="btn btn-line btn-sm" data-act="print-all">실사표 인쇄 (전체 시트)</button>' +
       '<label class="fld"><span>입력자 이름</span><input id="hm-name" value="' + esc(S.name) + '" placeholder="예: 홍길동 점장" maxlength="30"></label>' +
-      '<button class="btn btn-main" data-act="ask-submit">' + (S.status === '제출' && !S.dirty ? '다시 제출' : '본사에 제출') + '</button>' +
-      '<p class="hint">넣는 대로 자동 저장됩니다. 다 세고 나서 「본사에 제출」을 눌러 주세요. 제출 뒤에도 고쳐서 다시 제출할 수 있습니다.</p>' +
+      '<button class="btn btn-main" data-act="ask-submit">' + (S.status === '제출' && !S.dirty ? '다시 확정' : '확정') + '</button>' +
+      '<p class="hint">넣는 대로 자동 저장됩니다. 다 세고 나서 「확정」을 눌러 주세요. 확정 뒤에도 고쳐서 다시 확정할 수 있습니다.</p>' +
       (DEMO ? '<button class="btn btn-line btn-sm" data-act="demo-fill">시험용: ' + esc(S.form.ym.replace('-', '년 ').replace(/ 0/, ' ')) + '월 엑셀 값 채우기</button><button class="btn btn-line btn-sm" data-act="demo-hq" style="margin-top:8px">시험용: 본사 자료 ' + (S.hq ? '지우기' : '올린 것처럼 넣기') + '</button>' : '') +
       '<p class="err">' + esc(S.err) + '</p>';
   }
-  function stateHtml() { const c = counts(); return tag(S.status) + '<span>' + c.done + ' / ' + c.all + '줄 입력</span>' + (S.submittedAt ? '<span class="hint" style="margin:0">제출 ' + esc(String(S.submittedAt).slice(5, 16)) + '</span>' : ''); }
+  function stateHtml() { const c = counts(); return tag(S.status) + '<span>' + c.done + ' / ' + c.all + '줄 입력</span>' + (S.submittedAt ? '<span class="hint" style="margin:0">확정 ' + esc(String(S.submittedAt).slice(5, 16)) + '</span>' : ''); }
   function sumryHtml() { // 원가 요약: 넣는 대로 바뀐다
     const tile = (lab, val, cls, sub) => '<div class="tile' + (cls ? ' ' + cls : '') + '"><span>' + esc(lab) + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const H = hqCalc();
@@ -211,11 +238,11 @@
   }
   function workHtml() {
     if (S.tab === 'm') return monthHtml();
-    const s = S.form.sheets[S.tab], meat = s.kind === 'meat';
-    const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s.hub ? s.rows.filter(r => r.mine).length : 0;
-    return '<div class="tools"><h2>' + esc(s.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (s.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button><button data-act="print-tab">인쇄</button></div>' +
-      (s.hub ? '<p class="hqnote">전 매장 공통 목록입니다(허브패스 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목 ' + (s.all || s.rows.length) + '개' + (s.dropN ? ' 가운데, 우리 매장의 현대그린푸드·음주류 시트에 이미 있는 ' + s.dropN + '개는 두 번 세지 않게 뺐습니다' : '') + '). 우리 매장 품목 ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다. <span id="hub-n"></span></p>' : '') +
-      (s.left ? '<p class="hqnote">허브패스로 받는 품목은 「식자재 재고조사(허브패스)」 탭으로 옮겼습니다. 여기에는 그 탭에 없는 품목만 남아 있습니다(같은 품목은 한 곳에서만 셉니다).</p>' : '') +
+    const g = VIEW[S.tab], meat = g.kind === 'meat', s = g.hub ? hubSheet() : null;
+    const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s ? s.rows.filter(r => r.mine).length : 0, etcN = g.rows.filter(o => o.sect === '기타 거래처').length;
+    return '<div class="tools"><h2>' + esc(g.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (g.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button><button data-act="print-tab">인쇄</button></div>' +
+      (s ? '<p class="hqnote">허브패스(비젼유통) 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목으로 만든 전 매장 공통 목록입니다' + (s.dropN ? '(우리 매장의 현대그린푸드·음주류 탭에 이미 있는 ' + s.dropN + '개는 두 번 세지 않게 뺐습니다)' : '') + '. 우리 매장 품목' + (s.mineFrom ? '(' + ymd(s.mineFrom) + '~' + ymd(s.to) + '에 산 것)' : '') + ' ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다.' + (etcN ? ' 맨 아래 「기타 거래처」 ' + etcN + '개는 비젼유통·현대그린푸드에서 사지 않는 품목(대원농산·하겐다즈·생수 등)입니다.' : '') + ' <span id="hub-n"></span></p>' : '') +
+      (g.left ? '<p class="hqnote">허브패스로 받는 품목은 「' + esc((hubSheet() || {}).name || '허브패스') + '」 탭으로 옮겼습니다. 여기에는 그 탭에 없는 품목만 남아 있습니다(같은 품목은 한 곳에서만 셉니다).</p>' : '') +
       '<div class="thead only-pc ' + (meat ? 'k-meat' : 'k-list') + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
       '<div class="list ' + (meat ? 'k-meat' : 'k-list') + '" id="sh-list"></div>' +
       '<div class="total"><span>이 시트 재고 금액</span><b id="sh-total"></b></div>' +
@@ -247,19 +274,23 @@
   const specText = (s, r) => s.kind === 'liquor' && /^\d+$/.test(String(r.spec || '').trim()) ? String(r.spec).trim() + '입' : (r.spec || '');
   const amText = (si, r) => { const v = rowAmt(si, r); return typeof v === 'number' ? (v ? won(v) : '<i>0</i>') : '–'; };
   const qtText = (si, r) => { const v = rowQty(si, r); return typeof v === 'number' && v ? qty(v) + '<small> kg</small>' : ''; };
+  // 탭에 보일 줄: 공통 목록 줄은 찾는 말이 없으면 우리 매장이 산 품목(과 이미 넣은 품목)만 먼저 보인다. 「전체 품목」을 켜거나 이름으로 찾으면 전부 보인다.
+  function visRows(g, q, onlyEmpty, hubAll) {
+    return VIEW[g].rows.filter(o => { const r = o.r, f = filled(r, S.data[o.k]); return (!q || (r.label + ' ' + (r.spec || '')).toLowerCase().includes(q)) && (!onlyEmpty || !f) && (!isHubRow(o) || hubAll || q || r.mine || f); });
+  }
+  const sectOf = o => o.sect || o.r.cat || '';   // 소제목: 묶음이 정한 것(기타 거래처 등) → 공통 목록·음주류의 구분
   function paintList() {
-    const s = S.form.sheets[S.tab], q = S.q.trim().toLowerCase(), el = document.getElementById('sh-list'); if (!el) return;
-    // 공통 목록: 찾는 말이 없으면 우리 매장이 산 품목(과 이미 넣은 품목)만 먼저 보인다. 「전체 품목」을 켜거나 이름으로 찾으면 전부 보인다.
-    const rows = s.rows.filter(r => { const f = filled(r, S.data[key(S.tab, r)]); return (!q || (r.label + ' ' + (r.spec || '')).toLowerCase().includes(q)) && (!S.onlyEmpty || !f) && (!s.hub || S.hubAll || q || r.mine || f); });
+    const q = S.q.trim().toLowerCase(), el = document.getElementById('sh-list'); if (!el || !VIEW[S.tab]) return;
+    const rows = visRows(S.tab, q, S.onlyEmpty, S.hubAll);
     let cat = null;
-    el.innerHTML = rows.length ? rows.map(r => (r.cat && r.cat !== cat ? '<div class="sect">' + esc(cat = r.cat) + '</div>' : '') + rowHtml(S.tab, r)).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
+    el.innerHTML = rows.length ? rows.map(o => { const c = sectOf(o); return (c && c !== cat ? '<div class="sect">' + esc(cat = c) + '</div>' : '') + rowHtml(o.si, o.r); }).join('') : '<div class="none">' + (S.onlyEmpty && !q ? '모두 넣었습니다.' : '해당하는 품목이 없습니다.') + '</div>';
     const hn = document.getElementById('hub-n'); if (hn) hn.textContent = rows.length + '개 보임';
     paintSum();
   }
   function paintSum() {
     if (S.tab === 'm') { const el0 = document.getElementById('sh-sum'); if (el0) el0.textContent = ''; return; }
-    const c = counts(S.tab), el = document.getElementById('sh-sum'); if (el) el.textContent = c.done + ' / ' + c.all + '줄';
-    const t = document.getElementById('sh-total'); if (t) t.textContent = won(sheetAmt(S.tab)) + '원';
+    const c = gcounts(S.tab), el = document.getElementById('sh-sum'); if (el) el.textContent = c.done + ' / ' + c.all + '줄';
+    const t = document.getElementById('sh-total'); if (t) t.textContent = won(groupAmt(S.tab)) + '원';
   }
   // 월말 원가: 매장 엑셀의 '월말 원가' 시트를 그대로 옮긴 표
   function monthHtml() {
@@ -303,7 +334,7 @@
     ENG.reset();
     if (k && S.tab !== 'm') { const it = document.querySelector('.item[data-k="' + k + '"]'), o = ROWS[k], si = o && o.si, r = o && o.r;
       if (it && r) { it.classList.toggle('has', filled(r, S.data[k])); const a = it.querySelector('[data-am]'); if (a) a.innerHTML = amText(si, r); const t = it.querySelector('[data-qt]'); if (t) t.innerHTML = qtText(si, r); } }
-    S.form.sheets.forEach((s, i) => { const c = counts(i), n = document.querySelector('[data-tabcnt="' + i + '"]'); if (n) { n.textContent = c.done + ' / ' + c.all; n.classList.toggle('full', c.done === c.all); } const a = document.querySelector('[data-tabamt="' + i + '"]'); if (a) a.textContent = won(sheetAmt(i)) + '원'; const m = document.querySelector('[data-meter="' + i + '"]'); if (m) m.style.width = (c.all ? Math.round(c.done / c.all * 100) : 0) + '%'; });
+    VIEW.forEach((g, i) => { const c = gcounts(i), n = document.querySelector('[data-tabcnt="' + i + '"]'); if (n) { n.textContent = c.done + ' / ' + c.all; n.classList.toggle('full', c.done === c.all); } const a = document.querySelector('[data-tabamt="' + i + '"]'); if (a) a.textContent = won(groupAmt(i)) + '원'; const m = document.querySelector('[data-meter="' + i + '"]'); if (m) m.style.width = (c.all ? Math.round(c.done / c.all * 100) : 0) + '%'; });
     const tr = document.querySelector('[data-tabrate]'); if (tr) tr.textContent = rateText();
     const ts = document.querySelector('[data-tabsub]'); if (ts) ts.textContent = S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인';
     const H = hqCalc(); if (H) document.querySelectorAll('[data-hq]').forEach(n => { const q = n.dataset.hq; n.textContent = q === 'stock' ? won(H.stock) : q === 'cogs' ? won(H.cogs) : q === 'rate' ? (H.rate == null ? '–' : pct(H.rate)) : (H.rate2 == null ? '–' : pct(H.rate2)); });
@@ -326,29 +357,29 @@
     for (let i = 0; i < 8; i++) { const u = t.replace(P_HEAD, '').replace(P_TAIL, '').replace(/\s*[\(\[]\s*$/, '').replace(/^★\s*NEW\s*/i, '').trim(); if (u === t) break; t = u; }
     return t || String(label || '');
   }
-  function printSheetHtml(i) {
-    const s = S.form.sheets[i], meat = s.kind === 'meat';
-    let rows = s.rows; if (s.hub && !P.hubAll) rows = rows.filter(r => r.mine || filled(r, S.data[key(i, r)]));
+  function printSheetHtml(gi) {   // 탭(묶음) 하나의 실사표
+    const g = VIEW[gi], meat = g.kind === 'meat';
+    const list = g.rows.filter(o => !isHubRow(o) || P.hubAll || o.r.mine || filled(o.r, S.data[o.k])), rows = list.map(o => o.r);
     const v = x => x == null || x === '' ? '' : esc(typeof x === 'number' ? qty(x) : x);
-    const run = esc(S.sname) + ' · ' + esc(periodText()) + ' 실사 · ' + esc(s.name);
-    const top = '<div class="p-top"><h2>' + esc(s.name) + '<small>' + (s.hub ? (P.hubAll ? '전체 품목 ' : '우리 매장 품목 ') : '') + rows.length + '개</small></h2><div class="p-meta"><b>' + esc(S.sname) + '</b><br>' + esc(periodText()) + ' 실사</div></div>' +
+    const run = esc(S.sname) + ' · ' + esc(periodText()) + ' 실사 · ' + esc(g.name);
+    const top = '<div class="p-top"><h2>' + esc(g.name) + '<small>' + (g.hub ? (P.hubAll ? '전체 품목 ' : '우리 매장 품목 ') : '') + rows.length + '개</small></h2><div class="p-meta"><b>' + esc(S.sname) + '</b><br>' + esc(periodText()) + ' 실사</div></div>' +
       '<div class="p-sign"><span>실사일 <i></i>월 <i></i>일</span><span>실사자 <i class="w"></i></span><span>확인 <i class="w"></i></span></div>';
     let body = '', n = 0, cat = null;
     if (!meat) {
-      rows.forEach(r => {
-        const e = S.data[key(i, r)] || {}, tagged = s.hub || /^\s*\[뚝심/.test(r.label);
-        if (r.cat && r.cat !== cat) { body += '<tr class="p-cat"><td colspan="5">' + esc(cat = r.cat) + '</td></tr>'; }
+      list.forEach(o => {
+        const r = o.r, s = S.form.sheets[o.si], e = S.data[o.k] || {}, tagged = s.hub || /^\s*\[뚝심/.test(r.label), c = sectOf(o);
+        if (c && c !== cat) { body += '<tr class="p-cat"><td colspan="5">' + esc(cat = c) + '</td></tr>'; }
         n++;
         body += '<tr' + (n % 5 === 0 ? ' class="p-5"' : '') + '><td class="c">' + n + '</td><td class="nm">' + esc(tagged ? plainName(r.label) : r.label) + '</td><td class="sp">' + esc(specText(s, r)) + '</td><td class="q"><b>' + v(e.q) + '</b>' + (r.unit ? '<u>' + esc(r.unit) + '</u>' : '') + '</td><td class="m"></td></tr>';
       });
       for (let b = 0; b < 3; b++) body += '<tr class="p-blank"><td class="c"></td><td class="nm"></td><td class="sp"></td><td class="q"></td><td class="m"></td></tr>';
-      return '<section class="p-sheet">' + top + '<p class="p-hint">' + (s.hub ? '수량 칸 오른쪽의 작은 글자는 세는 단위입니다. ' : s.kind === 'liquor' ? '병·캔은 낱개 수로, 생맥주는 통 수로 적습니다(규격의 30입 = 한 상자 30병). ' : '') + '목록에 없는 품목은 맨 아래 빈 줄에 적어 주세요.</p>' +
+      return '<section class="p-sheet">' + top + '<p class="p-hint">' + (g.hub ? '수량 칸 오른쪽의 작은 글자는 세는 단위입니다. ' : g.kind === 'liquor' ? '병·캔은 낱개 수로, 생맥주는 통 수로 적습니다(규격의 30입 = 한 상자 30병). ' : '') + '목록에 없는 품목은 맨 아래 빈 줄에 적어 주세요.</p>' +
         '<table class="p-t"><colgroup><col class="w-no"><col><col class="w-sp"><col class="w-q"><col class="w-m"></colgroup><thead><tr class="p-run"><th colspan="5">' + run + '</th></tr><tr><th>No</th><th>품목</th><th>규격</th><th>재고 수량</th><th>비고</th></tr></thead><tbody>' + body + '</tbody></table></section>';
     }
     // 육류: 작업 전·후 kg. 등심·안심처럼 상자별로 적는 부위는 부위 옆에 상자 줄을 묶어 둔다.
     const anyP = rows.some(r => r.type === 'box' && r.boxPrice), nc = anyP ? 7 : 6;
-    rows.forEach(r => {
-      const e = S.data[key(i, r)] || {}, sub = [r.spec, r.grade].filter(Boolean).join(' · ');
+    list.forEach(o => {
+      const r = o.r, e = S.data[o.k] || {}, sub = [r.spec, r.grade].filter(Boolean).join(' · ');
       if (r.cat && r.cat !== cat) body += '<tbody><tr class="p-cat"><td colspan="' + nc + '">' + esc(cat = r.cat) + '</td></tr></tbody>';   // 구분(웻 에이징·드라이 에이징·정육 …)
       n++;
       const nm = span => '<td class="c"' + span + '>' + n + '</td><td class="nm"' + span + '>' + esc(r.label) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td><td class="c y"' + span + '>' + (r.yield != null ? esc(r.yield) : '') + '</td>';
@@ -368,9 +399,9 @@
   function openPrint(only) {
     if (!S.form) return;
     P.only = only;
-    const order = sheetOrder().filter(i => only == null || i === only), hasHub = order.some(i => S.form.sheets[i].hub);
+    const order = VIEW.map((g, i) => i).filter(i => only == null || i === only), hasHub = order.some(i => VIEW[i].hub);
     let el = document.getElementById('print'); if (!el) { el = document.createElement('div'); el.id = 'print'; document.body.appendChild(el); }
-    el.innerHTML = '<div class="p-bar"><b>실사표 인쇄</b><span>' + (only == null ? '전체 시트 ' + order.length + '개' : esc(S.form.sheets[only].name)) + ' · 넣은 수량이 있으면 같이 찍힙니다</span>' +
+    el.innerHTML = '<div class="p-bar"><b>실사표 인쇄</b><span>' + (only == null ? '전체 시트 ' + order.length + '개' : esc(VIEW[only].name)) + ' · 넣은 수량이 있으면 같이 찍힙니다</span>' +
       (hasHub ? '<button class="p-opt' + (P.hubAll ? ' on' : '') + '" data-act="print-hub">공통 목록: ' + (P.hubAll ? '전체 품목' : '우리 매장 품목만') + '</button>' : '') +
       '<button class="p-go" data-act="print-go">인쇄</button><button class="p-x" data-act="print-close">닫기</button></div>' + order.map(printSheetHtml).join('');
     document.body.classList.add('printing'); el.scrollTop = 0;
@@ -386,7 +417,7 @@
       const [f, d] = await Promise.all([call({ action: 'form', storeId: sid }), call({ action: 'load', month: S.month, round: S.round, storeId: sid })]);
       S.form = f.form; S.data = d.data || {}; S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
       S.hq = d.hq || null; S.hqChecked = Date.now();
-      buildCalc(); S.tab = tabOrder()[0];
+      buildCalc(); buildView(); S.tab = tabOrder()[0];
       const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그것부터
       if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; }
       Calc.migrate(S.form, S.data); ENG.reset();   // 옛 양식으로 저장된 값의 이름을 지금 양식에 맞춘다(화면에서만 — 고쳐서 저장하면 새 이름으로 저장된다. 본사 PC도 받을 때 같은 식으로 맞춘다)
@@ -442,7 +473,7 @@
     else if (act === 'add-box' || act === 'del-box') {
       const it = b.closest('.item'), k = it.dataset.k, e = S.data[k] = S.data[k] || {}; e.boxes = e.boxes || [];
       if (act === 'add-box') { e.boxes.push({ d: '', a: null, b: null }); delete e.z; } else e.boxes.splice(+b.closest('.box').dataset.i, 1);
-      touch(); ENG.reset(); const r = ROWS[k].r; it.outerHTML = rowHtml(S.tab, r); refresh(k);
+      touch(); ENG.reset(); const r = ROWS[k].r; it.outerHTML = rowHtml(ROWS[k].si, r); refresh(k);
       if (act === 'add-box') { const n = document.querySelector('.item[data-k="' + k + '"] .box:last-of-type input[data-f="a"]'); if (n) n.focus(); }
     }
     else if (act === 'hq-refresh') { b.disabled = true; const t0 = b.textContent; b.textContent = '확인 중…'; const ch = await refreshHq(); const nb = document.querySelector('[data-act=hq-refresh]'); if (nb) { nb.disabled = false; nb.textContent = ch ? '새 자료를 받았습니다' : (S.hq ? '새 자료 없음' : '아직 없음'); setTimeout(() => { const z = document.querySelector('[data-act=hq-refresh]'); if (z) z.textContent = t0; }, 2500); } }
@@ -467,8 +498,8 @@
     }
     else if (act === 'ask-submit') {
       const c = counts(), left = c.all - c.done, F = keyFigures(), rt = rateText();
-      const d = dialog('<h3>' + esc(periodText()) + ' 실사를 제출할까요?</h3><p>' + c.done + '줄을 넣었습니다. 당월 재고 금액 ' + won(F.stock ? V('M!' + F.stock.c) : null) + '원' + (rt && rt !== '–' ? ', 원가율 ' + rt : '') + '</p>' + (left ? '<p><b>넣지 않은 ' + left + '줄은 재고 0으로 제출됩니다.</b></p>' : '') + '<div class="row"><button class="btn btn-line" data-act="dlg-no">더 확인하기</button><button class="btn btn-main" data-act="dlg-yes">제출</button></div>');
-      d.addEventListener('click', async e2 => { const x = e2.target.closest('[data-act]'); if (e2.target === d || (x && x.dataset.act === 'dlg-no')) { e2.stopPropagation(); d.remove(); } else if (x && x.dataset.act === 'dlg-yes') { e2.stopPropagation(); x.disabled = true; x.textContent = '제출 중…'; try { await save(true); d.remove(); ENG.reset(); render(); } catch (e) { d.remove(); S.err = '제출하지 못했습니다: ' + e.message; render(); } } });
+      const d = dialog('<h3>' + esc(periodText()) + ' 실사를 확정할까요?</h3><p>' + c.done + '줄을 넣었습니다. 당월 재고 금액 ' + won(F.stock ? V('M!' + F.stock.c) : null) + '원' + (rt && rt !== '–' ? ', 원가율 ' + rt : '') + '</p>' + (left ? '<p><b>넣지 않은 ' + left + '줄은 재고 0으로 확정됩니다.</b></p>' : '') + '<div class="row"><button class="btn btn-line" data-act="dlg-no">더 확인하기</button><button class="btn btn-main" data-act="dlg-yes">확정</button></div>');
+      d.addEventListener('click', async e2 => { const x = e2.target.closest('[data-act]'); if (e2.target === d || (x && x.dataset.act === 'dlg-no')) { e2.stopPropagation(); d.remove(); } else if (x && x.dataset.act === 'dlg-yes') { e2.stopPropagation(); x.disabled = true; x.textContent = '확정 중…'; try { await save(true); d.remove(); ENG.reset(); render(); } catch (e) { d.remove(); S.err = '확정하지 못했습니다: ' + e.message; render(); } } });
     }
   });
   document.addEventListener('change', async ev => {
@@ -476,7 +507,23 @@
     if (t.id === 'pd-month') { if (!/^\d{4}-\d{2}$/.test(t.value)) return; await leaveData(); S.month = t.value; reenter(); }
     else if (t.dataset.f === 'z') { const it = t.closest('.item'), k = it.dataset.k; S.data[k] = t.checked ? { boxes: [], z: 1 } : { boxes: [] }; touch(); refresh(k); }
     else if (t.dataset.f === 'd') { const it = t.closest('.item'), e = S.data[it.dataset.k]; e.boxes[+t.closest('.box').dataset.i].d = t.value; touch(); }
+    else if (t.dataset.f === 'q' && t.closest('#sh-list .item')) overCheck(t);
   });
+  // ---------- 과입력 확인 (2026-12-03 사용자: "육류, 음주류 제외 10만원이상 입력시 과입력 팝업뜨도록") ----------
+  // 수량을 넣고 칸을 벗어날 때, 육류·음주류 탭이 아닌 줄의 재고 금액이 10만 원 이상이면 한 번 더 묻는다(같은 값은 한 번만).
+  const OVER = 100000, overOk = {};
+  function overCheck(t) {
+    if (S.tab === 'm' || !VIEW[S.tab]) return;
+    const g = VIEW[S.tab]; if (g.kind === 'meat' || g.kind === 'liquor' || /육류|음주류/.test(g.name)) return;
+    const k = t.closest('.item').dataset.k, o = ROWS[k], e = S.data[k]; if (!o || !e || e.q == null) return;
+    const a = rowAmt(o.si, o.r); if (!(typeof a === 'number' && a >= OVER) || overOk[k] === e.q) return;
+    const d = dialog('<h3>수량을 다시 확인해 주세요</h3><p><b>' + esc(o.r.label) + '</b>' + (o.r.spec ? ' <small>(' + esc(o.r.spec) + ')</small>' : '') + '</p><p>수량 <b>' + qty(e.q) + (o.r.unit ? ' ' + esc(o.r.unit) : '') + '</b> × 단가 ' + won(o.r.price) + '원 = <b>' + won(a) + '원</b></p><p>한 품목이 10만 원 이상입니다. 단위(박스·kg·개)를 잘못 넣지 않았는지 확인해 주세요.</p><div class="row"><button class="btn btn-line" data-act="dlg-no">다시 넣기</button><button class="btn btn-main" data-act="dlg-yes">맞아요</button></div>');
+    d.addEventListener('click', e2 => {
+      const x = e2.target.closest('[data-act]'); if (e2.target !== d && !x) return; e2.stopPropagation(); d.remove();
+      if (x && x.dataset.act === 'dlg-yes') { overOk[k] = e.q; return; }
+      const inp = document.querySelector('.item[data-k="' + k + '"] input[data-f="q"]'); if (inp) { inp.focus(); try { inp.select(); } catch (er) {} }
+    });
+  }
   function setField(t, v) { // 입력칸 하나의 값을 자료에 반영
     const it = t.closest('.item'), k = it.dataset.k, f = t.dataset.f, e = S.data[k] = S.data[k] || {}, bx = t.closest('.box');
     if (bx) e.boxes[+bx.dataset.i][f] = v; else if (v == null) delete e[f]; else e[f] = v;
