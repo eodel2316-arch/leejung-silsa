@@ -144,6 +144,24 @@ button { cursor: pointer; }
 /* 본사 자료 안내 */
 .hqnote { margin: 10px 2px 0; padding: 9px 12px; border-radius: 10px; background: #E7EFE9; color: #1F4A38; font-size: 13.5px; }
 .hqnote.wait { background: #F6EED8; color: #6B5313; }
+.hqnote b { font-weight: 700; }
+.hqnote small { opacity: .75; }
+.hqnote .warn { color: #8A5A00; }
+
+/* 음주류: 전월·입고·판매·표준 재고·오차 (2026-12-09) */
+.lq span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lq b { font-weight: 600; }
+.lq b small { font-size: 11px; color: var(--mute); margin-left: 1px; font-weight: 400; }
+.lq .c-d b { font-weight: 700; }
+.lq .c-d b.neg { color: var(--bad); }
+.lq .c-d b.pos { color: #8A5A00; }
+.lq .c-d b.zero { color: var(--ok); }
+.total.lq-total { margin-top: 6px; }
+.total.lq-total { align-items: center; }
+.total.lq-total span small, .total.lq-total b small { display: block; font-size: 12px; color: var(--mute); font-weight: 400; }
+.total.lq-total b { text-align: right; }
+.total.lq-total b.neg { color: var(--bad); }
+.total.lq-total b.pos { color: #8A5A00; }
 
 /* 월말 원가 표 */
 .mtable { background: var(--sheet); border-radius: var(--r-sheet); overflow: hidden; margin-top: 10px; }
@@ -200,6 +218,10 @@ button { cursor: pointer; }
   .item.t-box .qt { grid-column: 2; grid-row: 1; font-size: 12.5px; color: var(--mute); }
   .item.t-box .am { grid-column: 3; grid-row: 1; }
   .item.t-box .boxes { grid-column: 1 / -1; grid-row: 2; margin-top: 6px; }
+  .item.t-lq .lq { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 4px; margin-top: 5px; padding-top: 5px; border-top: 1px dashed #D3DAD5; }
+  .item.t-lq .lq span { text-align: center; line-height: 1.25; }
+  .item.t-lq .lq i { display: block; font-style: normal; font-size: 11px; color: var(--mute); }
+  .item.t-lq .lq b { font-size: 13.5px; }
   .mrow { grid-template-columns: minmax(0, 1fr) 150px; }
   .mrow .ma { display: none; }
   .mrow .mn { grid-column: 1 / -1; }
@@ -229,6 +251,14 @@ button { cursor: pointer; }
   .thead + .list { margin-top: 0; border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
   .k-list.thead, .list.k-list .item { grid-template-columns: minmax(0, 1fr) 110px 132px 132px; }
   .k-meat.thead, .list.k-meat .item { grid-template-columns: minmax(0, 1fr) 54px 96px 108px 108px 100px 132px; }
+  .k-liq.thead, .list.k-liq .item { grid-template-columns: minmax(0, 1fr) 84px 58px 58px 62px 72px 112px 64px 120px; }
+  .list.k-liq .item .lq { display: contents; }
+  .list.k-liq .item .lq i { display: none; }
+  .list.k-liq .item .lq span { text-align: right; }
+  .list.k-liq .item > *, .list.k-liq .item .lq > span { grid-row: 1; }
+  .list.k-liq .item .nm { grid-column: 1; } .list.k-liq .item .pr { grid-column: 2; } .list.k-liq .item .c-p { grid-column: 3; } .list.k-liq .item .c-i { grid-column: 4; }
+  .list.k-liq .item .c-s { grid-column: 5; } .list.k-liq .item .c-t { grid-column: 6; } .list.k-liq .item .in { grid-column: 7; } .list.k-liq .item .c-d { grid-column: 8; } .list.k-liq .item .am { grid-column: 9; }
+  .list.k-liq .item .c-p b, .list.k-liq .item .c-i b, .list.k-liq .item .c-s b { font-weight: 400; color: #4A504C; }
   .item { column-gap: 14px; padding: 5px 16px; font-size: 14.5px; }
   .item:hover { background: #F6F8F6; }
   .item.has:hover { background: #EDF4EF; }
@@ -259,6 +289,7 @@ button { cursor: pointer; }
   .tile { padding: 8px 9px; } .tile b { font-size: 15px; } .tile.big b { font-size: 20px; }
   .k-list.thead, .list.k-list .item { grid-template-columns: minmax(0, 1fr) 90px 112px 112px; }
   .k-meat.thead, .list.k-meat .item { grid-template-columns: minmax(0, 1fr) 46px 80px 92px 92px 84px 112px; column-gap: 10px; }
+  .k-liq.thead, .list.k-liq .item { grid-template-columns: minmax(0, 1fr) 68px 46px 46px 52px 60px 92px 54px 100px; column-gap: 8px; }
 }
 
 /* 실사표 인쇄: 화면에서는 미리보기(종이 모양), 인쇄할 때는 표만. 읽기 쉽게 — 품목 굵게·규격 따로·다섯 줄마다 굵은 줄·수량 칸 굵은 테두리 */

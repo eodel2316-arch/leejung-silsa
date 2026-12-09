@@ -107,6 +107,44 @@
     return { stock, sales, disc, open: n(h.open), purch: n(h.purch), deemed: n(h.deemed), cogs, rate: sales > 0 ? cogs / sales : null, rate2: sales + disc > 0 ? cogs / (sales + disc) : null };
   }
   const asOfText = a => /^\d{4}-\d{2}-\d{2}$/.test(a || '') ? +a.slice(5, 7) + '월 ' + +a.slice(8) + '일' : '';
+
+  // ---------- 음주류: 전월 재고·당월 입고·판매량 → 표준 재고·오차 (2026-12-09 사용자 "음주류에는 엑셀파일처럼 전월재고 당월입고 오차가표기되게하고") ----------
+  // 사무실 PC(tools/sync.js liq)가 저장소에 올린 값: S.liq.rows[입력값 이름] = [전월 재고, 당월 입고(만두유통 원장), 판매량(오케이포스)].
+  // 표준 재고 = 전월 + 입고 − 판매, 오차 = 실사 − 표준 재고 (매장 엑셀 음주류 시트와 같은 식). 셋 중 하나라도 모르면(만두유통 외 거래처의 입고, 생맥주 판매) 오차를 내지 않는다.
+  const r2 = v => Math.round(v * 100) / 100;
+  function liqOf(k) {
+    const L = S.liq, v = L && L.rows && L.rows[k]; if (!v) return null;
+    const p = v[0], i = v[1], s = v[2], std = p != null && i != null && s != null ? r2(p + i - s) : null;
+    const e = S.data[k], cnt = e && e.q != null && isFinite(e.q) ? e.q : null;
+    return { p, i, s, std, cnt, diff: std != null && cnt != null ? r2(cnt - std) : null, cups: (L.draft && L.draft[k]) || null };
+  }
+  const lqNum = v => v == null ? '–' : qty(v);
+  const lqDiff = o => { const d = o && o.diff; return '<i>오차</i><b class="' + (d == null ? '' : d < 0 ? 'neg' : d > 0 ? 'pos' : 'zero') + '">' + (d == null ? '–' : (d > 0 ? '+' : d < 0 ? '−' : '') + qty(Math.abs(d))) + '</b>'; };
+  function liqCells(k) {   // 휴대폰: 줄 아래 한 줄 / PC: 표의 칸(전월·입고·판매·표준 재고·오차)
+    const o = liqOf(k) || {}, c = (cl, lab, val, tip) => '<span class="' + cl + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><i>' + lab + '</i><b>' + val + '</b></span>';
+    return '<div class="lq">' + c('c-p', '전월', lqNum(o.p)) +
+      c('c-i', '입고', lqNum(o.i), o.i == null && S.liq.inFrom ? '만두유통 외 거래처 품목이라 입고 자료가 없습니다' : '') +
+      c('c-s', '판매', o.cups ? qty(o.cups) + '<small>잔</small>' : lqNum(o.s), o.cups ? '생맥주는 잔으로 팔아 통 수를 알 수 없어 오차를 내지 않습니다' : '') +
+      c('c-t', '표준', lqNum(o.std)) + '<span class="c-d" data-lqd="' + k + '">' + lqDiff(o) + '</span></div>';
+  }
+  function liqSum(g) {   // 탭의 오차 합계: 오차 금액 = 단가 × 오차(엑셀 오차 금액 열과 같은 식)
+    let n = 0, bad = 0, amt = 0;
+    (VIEW[g] ? VIEW[g].rows : []).forEach(o => { const x = liqOf(o.k); if (!x || x.diff == null) return; n++; if (x.diff) { bad++; if (typeof o.r.price === 'number') amt += o.r.price * x.diff; } });
+    return { n, bad, amt: Math.round(amt) };
+  }
+  function liqNote() {
+    const L = S.liq, d = a => /^\d{4}-\d{2}-\d{2}$/.test(a || '') ? +a.slice(5, 7) + '/' + +a.slice(8) : '';
+    if (!L) return '<p class="hqnote wait">전월 재고·당월 입고·판매량은 본사가 올리면 이 탭에 같이 보이고, 실사 수량을 넣으면 오차가 바로 계산됩니다.</p>';
+    const pm = /^(\d{4})-(\d{2})/.exec(L.prevFrom || ''), prevT = pm ? +pm[2] + '월 최종 실사' + (/앱/.test(L.prevFrom) ? '(실사 앱)' : '') : '';
+    const parts = ['전월 재고 <b>' + (prevT || '없음') + '</b>',
+      '입고 <b>' + (L.inFrom ? esc(L.inFrom) + (L.inLast ? ' ' + d(L.inLast) + '까지' : '') : '원장 아직 없음') + '</b>',
+      '판매 <b>' + (L.salesFrom ? esc(L.salesFrom) + ' ' + d(L.salesTo) + '까지' : '포스 자료 아직 없음') + '</b>'];
+    let warn = '';
+    if (!L.inFrom || !L.salesFrom || !L.prevFrom) warn = '<br><span class="warn">전월·입고·판매가 모두 들어와야 표준 재고와 오차가 나옵니다.</span>';
+    else if (L.inLast && L.asOf && L.inLast < L.asOf) warn = '<br><span class="warn">원장이 ' + d(L.inLast) + '까지라 그 뒤 입고는 빠져 있습니다(오차가 +로 보일 수 있음).</span>';
+    return '<p class="hqnote">' + parts.join(' · ') + (L.at ? ' <small>(' + esc(String(L.at).slice(5, 16)) + ' 올림)</small>' : '') +
+      '<br>표준 재고 = 전월 + 입고 − 판매, 오차 = 실사 − 표준 재고 <small>(만두유통 외 품목·생맥주는 오차 없음)</small>' + warn + '</p>';
+  }
   const rateText = () => { const H = hqCalc(); if (H) return H.rate == null ? '' : pct(H.rate); const F = keyFigures(); return F.rate ? pct(V('M!' + F.rate.c)) : ''; };
 
   function touch() { S.dirty = true; LS.set(draftKey(), { data: S.data, name: S.name, t: Date.now() }); clearTimeout(touch.tm); touch.tm = setTimeout(() => save(false).catch(() => {}), 4000); paintSave('저장 대기'); }
@@ -238,14 +276,16 @@
   }
   function workHtml() {
     if (S.tab === 'm') return monthHtml();
-    const g = VIEW[S.tab], meat = g.kind === 'meat', s = g.hub ? hubSheet() : null;
+    const g = VIEW[S.tab], meat = g.kind === 'meat', s = g.hub ? hubSheet() : null, lq = g.kind === 'liquor' && !!S.liq, kc = meat ? 'k-meat' : lq ? 'k-liq' : 'k-list';
     const ymd = d => d ? +String(d).slice(4, 6) + '월' : '', mineN = s ? s.rows.filter(r => r.mine).length : 0, etcN = g.rows.filter(o => o.sect === '기타 거래처').length;
     return '<div class="tools"><h2>' + esc(g.name) + '</h2><input type="search" id="sh-q" placeholder="품목 찾기" value="' + esc(S.q) + '" autocomplete="off">' + (g.hub ? '<button data-act="hub-all" class="' + (S.hubAll ? 'on' : '') + '">전체 품목</button>' : '') + '<button data-act="only-empty" class="' + (S.onlyEmpty ? 'on' : '') + '">안 넣은 것만</button><button data-act="print-tab">인쇄</button></div>' +
       (s ? '<p class="hqnote">허브패스(비젼유통) 일반식 ' + ymd(s.from) + '~' + ymd(s.to) + ' 입고 품목으로 만든 전 매장 공통 목록입니다' + (s.dropN ? '(우리 매장의 현대그린푸드·음주류 탭에 이미 있는 ' + s.dropN + '개는 두 번 세지 않게 뺐습니다)' : '') + '. 우리 매장 품목' + (s.mineFrom ? '(' + ymd(s.mineFrom) + '~' + ymd(s.to) + '에 산 것)' : '') + ' ' + mineN + '개가 먼저 보이고, 「전체 품목」을 켜거나 이름으로 찾으면 나머지도 넣을 수 있습니다. 단가는 허브패스 최근 입고 단가입니다.' + (etcN ? ' 맨 아래 「기타 거래처」 ' + etcN + '개는 비젼유통·현대그린푸드에서 사지 않는 품목(대원농산·하겐다즈·생수 등)입니다.' : '') + ' <span id="hub-n"></span></p>' : '') +
       (g.left ? '<p class="hqnote">허브패스로 받는 품목은 「' + esc((hubSheet() || {}).name || '허브패스') + '」 탭으로 옮겼습니다. 여기에는 그 탭에 없는 품목만 남아 있습니다(같은 품목은 한 곳에서만 셉니다).</p>' : '') +
-      '<div class="thead only-pc ' + (meat ? 'k-meat' : 'k-list') + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
-      '<div class="list ' + (meat ? 'k-meat' : 'k-list') + '" id="sh-list"></div>' +
+      (g.kind === 'liquor' ? liqNote() : '') +
+      '<div class="thead only-pc ' + kc + '">' + (meat ? '<span>부위</span><span>수율</span><span>단가</span><span>작업 전(kg)</span><span>작업 후(kg)</span><span>재고(kg)</span><span>재고 금액</span>' : lq ? '<span>품목</span><span>단가</span><span>전월</span><span>입고</span><span>판매</span><span>표준 재고</span><span>실사 수량</span><span>오차</span><span>재고 금액</span>' : '<span>품목</span><span>단가</span><span>재고 수량</span><span>재고 금액</span>') + '</div>' +
+      '<div class="list ' + kc + '" id="sh-list"></div>' +
       '<div class="total"><span>이 시트 재고 금액</span><b id="sh-total"></b></div>' +
+      (lq ? '<div class="total lq-total"><span>오차 금액<small>단가 × 오차</small></span><b id="lq-total"></b></div>' : '') +
       (meat ? '<p class="hint">작업 전: 손질하지 않은 고기 무게. 작업 후: 손질한 고기 무게. 둘 다 kg으로 넣으면 수율을 반영해 재고(kg)와 금액이 계산됩니다.</p>' : '') +
       '<p class="hint only-pc">Enter·↓ 다음 줄, ↑ 윗줄. 엑셀에서 여러 줄을 복사해 붙여 넣으면 아래로 차례로 들어갑니다.</p>';
   }
@@ -256,7 +296,8 @@
     const pr = '<div class="pr">' + (r.price != null ? won(r.price) : '') + '</div>';
     const am = '<div class="am" data-am="' + k + '">' + amText(si, r) + '</div>';
     const open = t => '<div class="item ' + t + (has ? ' has' : '') + '" data-k="' + k + '">';
-    if (!meat) return open('t-q') + nm + pr + '<div class="in"><input class="num" inputmode="decimal" data-f="q" value="' + nv(e.q) + '" aria-label="' + esc(r.label) + ' 재고 수량" placeholder="수량"></div>' + am + '</div>';
+    const lq = s.kind === 'liquor' && !!S.liq;   // 음주류: 전월·입고·판매·표준·오차 칸을 같이
+    if (!meat) return open('t-q' + (lq ? ' t-lq' : '')) + nm + pr + (lq ? liqCells(k) : '') + '<div class="in"><input class="num" inputmode="decimal" data-f="q" value="' + nv(e.q) + '" aria-label="' + esc(r.label) + ' 재고 수량" placeholder="수량"></div>' + am + '</div>';
     const yl = '<div class="yl">' + (r.yield != null ? esc(r.yield) : '') + '</div>';
     if (r.type === 'q') return open('t-mq') + nm + yl + pr + '<div class="in iq"><input class="num" inputmode="decimal" data-f="q" value="' + nv(e.q) + '" aria-label="' + esc(r.label) + ' 재고" placeholder="재고"></div>' + am + '</div>';
     const qt = '<div class="qt" data-qt="' + k + '">' + qtText(si, r) + '</div>';
@@ -291,6 +332,7 @@
     if (S.tab === 'm') { const el0 = document.getElementById('sh-sum'); if (el0) el0.textContent = ''; return; }
     const c = gcounts(S.tab), el = document.getElementById('sh-sum'); if (el) el.textContent = c.done + ' / ' + c.all + '줄';
     const t = document.getElementById('sh-total'); if (t) t.textContent = won(groupAmt(S.tab)) + '원';
+    const lt = document.getElementById('lq-total'); if (lt) { const x = liqSum(S.tab); lt.innerHTML = x.n ? (x.amt > 0 ? '+' : x.amt < 0 ? '−' : '') + won(Math.abs(x.amt)) + '원<small>오차 있는 품목 ' + x.bad + ' / 계산한 품목 ' + x.n + '</small>' : '<small>실사 수량을 넣으면 계산됩니다</small>'; lt.className = x.amt < 0 ? 'neg' : x.amt > 0 ? 'pos' : ''; }
   }
   // 월말 원가: 매장 엑셀의 '월말 원가' 시트를 그대로 옮긴 표
   function monthHtml() {
@@ -333,7 +375,7 @@
   function refresh(k) {
     ENG.reset();
     if (k && S.tab !== 'm') { const it = document.querySelector('.item[data-k="' + k + '"]'), o = ROWS[k], si = o && o.si, r = o && o.r;
-      if (it && r) { it.classList.toggle('has', filled(r, S.data[k])); const a = it.querySelector('[data-am]'); if (a) a.innerHTML = amText(si, r); const t = it.querySelector('[data-qt]'); if (t) t.innerHTML = qtText(si, r); } }
+      if (it && r) { it.classList.toggle('has', filled(r, S.data[k])); const a = it.querySelector('[data-am]'); if (a) a.innerHTML = amText(si, r); const t = it.querySelector('[data-qt]'); if (t) t.innerHTML = qtText(si, r); const d = it.querySelector('[data-lqd]'); if (d) d.innerHTML = lqDiff(liqOf(k)); } }
     VIEW.forEach((g, i) => { const c = gcounts(i), n = document.querySelector('[data-tabcnt="' + i + '"]'); if (n) { n.textContent = c.done + ' / ' + c.all; n.classList.toggle('full', c.done === c.all); } const a = document.querySelector('[data-tabamt="' + i + '"]'); if (a) a.textContent = won(groupAmt(i)) + '원'; const m = document.querySelector('[data-meter="' + i + '"]'); if (m) m.style.width = (c.all ? Math.round(c.done / c.all * 100) : 0) + '%'; });
     const tr = document.querySelector('[data-tabrate]'); if (tr) tr.textContent = rateText();
     const ts = document.querySelector('[data-tabsub]'); if (ts) ts.textContent = S.hq ? '본사 자료로 자동 계산' : '매출·매입 입력, 원가 확인';
@@ -411,12 +453,12 @@
 
   // ---------- 불러오기 ----------
   async function openStore(sid, sname) {
-    Object.assign(S, { sid, sname, form: null, data: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null });
+    Object.assign(S, { sid, sname, form: null, data: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null, liq: null });
     go('store');
     try {
       const [f, d] = await Promise.all([call({ action: 'form', storeId: sid }), call({ action: 'load', month: S.month, round: S.round, storeId: sid })]);
       S.form = f.form; S.data = d.data || {}; S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
-      S.hq = d.hq || null; S.hqChecked = Date.now();
+      S.hq = d.hq || null; S.liq = d.liq || null; S.hqChecked = Date.now();
       buildCalc(); buildView(); S.tab = tabOrder()[0];
       const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그것부터
       if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; }
@@ -431,10 +473,11 @@
     if (!S.form || S.view !== 'store' || refreshHq.busy) return false; refreshHq.busy = true;
     try {
       const d = await call({ action: 'load', month: S.month, round: S.round, storeId: S.sid }); S.hqChecked = Date.now();
-      const a = S.hq ? S.hq.at || 'y' : '', b = d.hq ? d.hq.at || 'y' : '';
-      if (a === b) return false;
-      S.hq = d.hq || null; ENG.reset();
-      if (S.tab === 'm') { const w = document.getElementById('work'); if (w) w.innerHTML = workHtml(); }
+      const a = S.hq ? S.hq.at || 'y' : '', b = d.hq ? d.hq.at || 'y' : '', la = S.liq ? S.liq.at || 'y' : '', lb = d.liq ? d.liq.at || 'y' : '';
+      if (a === b && la === lb) return false;
+      S.hq = d.hq || null; S.liq = d.liq || null; ENG.reset();
+      const w = document.getElementById('work');
+      if (w && (S.tab === 'm' || (la !== lb && VIEW[S.tab] && VIEW[S.tab].kind === 'liquor'))) { w.innerHTML = workHtml(); if (S.tab !== 'm') paintList(); }   // 음주류 탭을 보고 있으면 새 전월·입고·판매로 다시 그린다
       refresh(); return true;
     } catch (e) { return false; } finally { refreshHq.busy = false; }
   }
