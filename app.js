@@ -114,9 +114,10 @@
   const r2 = v => Math.round(v * 100) / 100;
   function liqOf(k) {
     const L = S.liq, v = L && L.rows && L.rows[k]; if (!v) return null;
-    const p = v[0], i = v[1], s = v[2], std = p != null && i != null && s != null ? r2(p + i - s) : null;
+    // nostd: 매장 엑셀에서 표준 재고를 손으로 적는 줄(오차 안 냄). conv: [잔 수, 1통(1병) 잔 수, 다른 줄이면 포스 이름] — 생맥주·가쿠빈은 엑셀 수식처럼 잔을 나눈 값이 판매
+    const p = v[0], i = v[1], s = v[2], nostd = !!(L.nostd && L.nostd[k]), std = !nostd && p != null && i != null && s != null ? r2(p + i - s) : null;
     const e = S.data[k], cnt = e && e.q != null && isFinite(e.q) ? e.q : null;
-    return { p, i, s, std, cnt, diff: std != null && cnt != null ? r2(cnt - std) : null, cups: (L.draft && L.draft[k]) || null };
+    return { p, i, s, std, cnt, diff: std != null && cnt != null ? r2(cnt - std) : null, cups: (L.draft && L.draft[k]) || null, conv: (L.conv && L.conv[k]) || null, nostd };
   }
   const lqNum = v => v == null ? '–' : qty(v);
   const lqDiff = o => { const d = o && o.diff; return '<i>오차</i><b class="' + (d == null ? '' : d < 0 ? 'neg' : d > 0 ? 'pos' : 'zero') + '">' + (d == null ? '–' : (d > 0 ? '+' : d < 0 ? '−' : '') + qty(Math.abs(d))) + '</b>'; };
@@ -124,8 +125,9 @@
     const o = liqOf(k) || {}, c = (cl, lab, val, tip) => '<span class="' + cl + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><i>' + lab + '</i><b>' + val + '</b></span>';
     return '<div class="lq">' + c('c-p', '전월', lqNum(o.p)) +
       c('c-i', '입고', lqNum(o.i), o.i == null && S.liq.inFrom ? '만두유통 외 거래처 품목이라 입고 자료가 없습니다' : '') +
-      c('c-s', '판매', o.cups ? qty(o.cups) + '<small>잔</small>' : lqNum(o.s), o.cups ? '생맥주는 잔으로 팔아 통 수를 알 수 없어 오차를 내지 않습니다' : '') +
-      c('c-t', '표준', lqNum(o.std)) + '<span class="c-d" data-lqd="' + k + '">' + lqDiff(o) + '</span></div>';
+      c('c-s', '판매', o.conv ? lqNum(o.s) + '<small class="cv">' + qty(o.conv[0]) + '잔</small>' : o.cups ? qty(o.cups) + '<small>잔</small>' : lqNum(o.s),
+        o.conv ? (o.conv[2] ? o.conv[2] + ' ' : '포스 판매 ') + qty(o.conv[0]) + '잔 ÷ ' + qty(o.conv[1]) + '잔 = ' + qty(o.s) + ' (매장 엑셀 수식과 같은 계산)' : o.cups ? '이 매장 엑셀에는 생맥주 잔을 통으로 바꾸는 식이 없어 오차를 내지 않습니다' : '') +
+      c('c-t', '표준', lqNum(o.std), o.nostd ? '이 줄은 매장 엑셀에서도 표준 재고를 손으로 적어 오차를 내지 않습니다' : '') + '<span class="c-d" data-lqd="' + k + '">' + lqDiff(o) + '</span></div>';
   }
   function liqSum(g) {   // 탭의 오차 합계: 오차 금액 = 단가 × 오차(엑셀 오차 금액 열과 같은 식)
     let n = 0, bad = 0, amt = 0;
@@ -143,7 +145,7 @@
     if (!L.inFrom || !L.salesFrom || !L.prevFrom) warn = '<br><span class="warn">전월·입고·판매가 모두 들어와야 표준 재고와 오차가 나옵니다.</span>';
     else if (L.inLast && L.asOf && L.inLast < L.asOf) warn = '<br><span class="warn">원장이 ' + d(L.inLast) + '까지라 그 뒤 입고는 빠져 있습니다(오차가 +로 보일 수 있음).</span>';
     return '<p class="hqnote">' + parts.join(' · ') + (L.at ? ' <small>(' + esc(String(L.at).slice(5, 16)) + ' 올림)</small>' : '') +
-      '<br>표준 재고 = 전월 + 입고 − 판매, 오차 = 실사 − 표준 재고 <small>(만두유통 외 품목·생맥주는 오차 없음)</small>' + warn + '</p>';
+      '<br>표준 재고 = 전월 + 입고 − 판매, 오차 = 실사 − 표준 재고 <small>(생맥주는 엑셀처럼 판매 잔 ÷ 1통 잔 수 · 만두유통 외 거래처 품목은 입고 자료가 없어 오차 없음)</small>' + warn + '</p>';
   }
   const rateText = () => { const H = hqCalc(); if (H) return H.rate == null ? '' : pct(H.rate); const F = keyFigures(); return F.rate ? pct(V('M!' + F.rate.c)) : ''; };
 

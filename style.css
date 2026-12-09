@@ -152,6 +152,7 @@ button { cursor: pointer; }
 .lq span { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lq b { font-weight: 600; }
 .lq b small { font-size: 11px; color: var(--mute); margin-left: 1px; font-weight: 400; }
+.lq b small.cv { display: block; margin: 0; font-size: 10.5px; line-height: 1.1; }
 .lq .c-d b { font-weight: 700; }
 .lq .c-d b.neg { color: var(--bad); }
 .lq .c-d b.pos { color: #8A5A00; }
