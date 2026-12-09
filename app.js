@@ -12,7 +12,7 @@
   const nv = v => v == null ? '' : String(v);
 
   // ---------- 상태 ----------
-  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false };
+  const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false, base: {}, rev: 0 };
   // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야")
   const ROUNDS = [['1차', '15일'], ['2차', '말일 이틀 전'], ['최종', '말일']];
   (function initPeriod() {
@@ -152,21 +152,46 @@
   }
   const rateText = () => { const H = hqCalc(); if (H) return H.rate == null ? '' : pct(H.rate); const F = keyFigures(); return F.rate ? pct(V('M!' + F.rate.c)) : ''; };
 
-  function touch() { S.dirty = true; LS.set(draftKey(), { data: S.data, name: S.name, t: Date.now() }); clearTimeout(touch.tm); touch.tm = setTimeout(() => save(false).catch(() => {}), 4000); paintSave('저장 대기'); }
+  // 저장(2026-12-10 고침): ① 저장하는 동안 넣은 값은 저장이 끝난 뒤 이어서 저장한다(예전에는 응답이 4초보다 늦으면 빠지고 「저장됨」으로 보였다)
+  //   ② 바뀐 줄만 보낸다(patch) — 저장소가 지금 값에 얹으므로 두 사람이 같은 매장을 나눠 넣어도 앞사람 값이 지워지지 않는다. 저장소가 돌려준 합친 값으로 다른 사람이 넣은 줄도 보인다
+  //   ③ 저장에 실패하면 20초 뒤·인터넷이 다시 이어질 때 저절로 다시 저장한다
+  const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, z) => { o[z] = x[z]; return o; }, {}) : x);
+  function diffData(from, to) { const set = {}, del = []; Object.keys(to).forEach(k => { if (canon(from[k]) !== canon(to[k])) set[k] = to[k]; }); Object.keys(from).forEach(k => { if (!Object.prototype.hasOwnProperty.call(to, k)) del.push(k); }); return { set, del }; }
+  function keepDraft() { LS.set(draftKey(), { data: S.data, name: S.name, t: Date.now(), base: S.base }); }
+  function touch() { S.dirty = true; S.rev++; keepDraft(); clearTimeout(touch.tm); touch.tm = setTimeout(() => save(false).catch(() => {}), 4000); paintSave('저장 대기'); }
+  function saveLater(ms) { clearTimeout(touch.tm); touch.tm = setTimeout(() => { if (S.dirty && S.form) save(false).catch(() => {}); }, ms); }
+  window.addEventListener('online', () => { if (S.dirty && S.form) saveLater(500); });
+  function repaintRows(keys) {   // 다른 사람이 넣은 줄만 다시 그린다(지금 넣고 있는 칸은 건드리지 않는다)
+    if (!keys.length || S.view !== 'store' || !S.form) return;
+    const a = document.activeElement, ak = a && a.closest && a.closest('.item') ? a.closest('.item').dataset.k : null;
+    keys.forEach(k => { const o = ROWS[k]; if (!o || k === ak) return; const it = document.querySelector('.item[data-k="' + k + '"]'); if (it) it.outerHTML = rowHtml(o.si, o.r); });
+    refresh();
+  }
   async function save(submit) {
     if (S.saving) { if (!submit) return; try { await S.saving; } catch (e) {} }
     clearTimeout(touch.tm);
-    const body = JSON.parse(JSON.stringify(S.data));
+    const body = JSON.parse(JSON.stringify(S.data)), rev = S.rev, fill = {};
     if (submit) {
-      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r), e = body[k]; if (s.hub && !r.mine) return; if (!filled(r, e)) body[k] = r.type === 'q' ? { q: 0 } : r.type === 'ab' ? { a: 0, b: 0 } : { boxes: [], z: 1 }; })); // 안 넣은 품목은 재고 0 (공통 목록에서 우리 매장이 안 산 품목은 그냥 비워 둔다)
+      S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r), e = body[k]; if (s.hub && !r.mine) return; if (!filled(r, e)) fill[k] = r.type === 'q' ? { q: 0 } : r.type === 'ab' ? { a: 0, b: 0 } : { boxes: [], z: 1 }; })); // 안 넣은 품목은 재고 0 (공통 목록에서 우리 매장이 안 산 품목은 그냥 비워 둔다)
     }
+    const P = diffData(S.base || {}, body), full = Object.assign({}, body, fill);   // full: 옛 저장소(바뀐 줄을 모름)는 이것으로 통째로 바꾼다
     paintSave('저장 중…');
     const F = keyFigures(), n = x => { const v = x ? V('M!' + x.c) : null; return typeof v === 'number' && isFinite(v) ? v : null; };
     const H = hqCalc();   // 본사 자료가 있으면 그 기준 요약
     const sum = H ? { stock: H.stock, sales: H.sales || null, cogs: H.cogs, rate: H.rate } : { stock: n(F.stock), sales: n(F.sales), cogs: n(F.cogs), rate: n(F.sales) ? n(F.rate) : null }; // 본사 현황에 보일 요약
-    S.saving = call({ action: 'save', month: S.month, round: S.round, storeId: S.sid, data: body, submit: !!submit, name: S.name, count: counts().done, sum })
-      .then(o => { if (submit) S.data = body; S.status = o.status; S.savedAt = o.savedAt; S.submittedAt = o.submittedAt; S.dirty = false; LS.del(draftKey()); paintSave('저장됨 ' + String(o.savedAt).slice(11, 16)); return o; })
-      .catch(e => { paintSave('저장 실패 — 인터넷을 확인하세요'); if (e.code === 'AUTH') { setSession(null); go('login'); } throw e; })
+    S.saving = call({ action: 'save', month: S.month, round: S.round, storeId: S.sid, data: full, patch: { set: P.set, del: P.del, fill }, submit: !!submit, name: S.name, count: counts().done, sum })
+      .then(o => {
+        const srv = o.data && typeof o.data === 'object' ? o.data : full;   // 저장소에 지금 들어 있는 값(다른 사람이 넣은 줄 포함)
+        const mine = diffData(body, S.data), now = JSON.parse(JSON.stringify(srv));   // 저장하는 동안 이 화면에서 더 넣은 값은 그대로 둔다
+        Object.keys(mine.set).forEach(k => { now[k] = mine.set[k]; }); mine.del.forEach(k => { delete now[k]; });
+        const others = Object.keys(srv).filter(k => canon(srv[k]) !== canon(full[k]) && !mine.set[k]).concat(Object.keys(full).filter(k => !Object.prototype.hasOwnProperty.call(srv, k) && !mine.set[k]));
+        S.base = srv; S.data = now; S.status = o.status; S.savedAt = o.savedAt; S.submittedAt = o.submittedAt;
+        if (S.rev === rev) { S.dirty = false; LS.del(draftKey()); paintSave('저장됨 ' + String(o.savedAt).slice(11, 16)); }
+        else { keepDraft(); paintSave('저장 대기'); saveLater(600); }   // 저장하는 동안 더 넣었다 → 이어서 저장
+        if (others.length) { ENG.reset(); repaintRows(others.filter(k => ROWS[k])); }
+        return o;
+      })
+      .catch(e => { paintSave('저장 실패 — 인터넷을 확인하세요'); if (e.code === 'AUTH') { setSession(null); go('login'); } else if (S.dirty) saveLater(20000); throw e; })
       .finally(() => { S.saving = false; });
     return S.saving;
   }
@@ -458,15 +483,20 @@
 
   // ---------- 불러오기 ----------
   async function openStore(sid, sname) {
-    Object.assign(S, { sid, sname, form: null, data: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null, liq: null });
+    clearTimeout(touch.tm);
+    Object.assign(S, { sid, sname, form: null, data: {}, base: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null, liq: null });
     go('store');
     try {
       const [f, d] = await Promise.all([call({ action: 'form', storeId: sid }), call({ action: 'load', month: S.month, round: S.round, storeId: sid })]);
-      S.form = f.form; S.data = d.data || {}; S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
+      S.form = f.form; S.data = d.data || {}; S.base = JSON.parse(JSON.stringify(S.data)); S.status = d.status; S.savedAt = d.savedAt; S.submittedAt = d.submittedAt; S.name = d.name || S.name || '';
       S.hq = d.hq || null; S.liq = d.liq || null; S.hqChecked = Date.now();
       buildCalc(); buildView(); S.tab = tabOrder()[0];
-      const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그것부터
-      if (dr && dr.data) { S.data = dr.data; S.name = dr.name || S.name; S.dirty = true; }
+      const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그때 바꾼 줄만 얹는다(그 사이 다른 사람이 넣은 값은 그대로 — 2026-12-10)
+      if (dr && dr.data) {
+        const P = dr.base ? diffData(dr.base, dr.data) : { set: dr.data, del: [] };   // 기준이 없는 옛 임시 입력: 값이 있는 줄만 얹는다
+        Object.keys(P.set).forEach(k => { S.data[k] = P.set[k]; }); P.del.forEach(k => { delete S.data[k]; });
+        S.name = dr.name || S.name; S.dirty = true; S.rev++;
+      }
       Calc.migrate(S.form, S.data); ENG.reset();   // 옛 양식으로 저장된 값의 이름을 지금 양식에 맞춘다(화면에서만 — 고쳐서 저장하면 새 이름으로 저장된다. 본사 PC도 받을 때 같은 식으로 맞춘다)
       if (S.dirty) save(false).catch(() => {});
       else if (S.savedAt) S.saveMsg = '저장됨 ' + String(S.savedAt).slice(11, 16);
