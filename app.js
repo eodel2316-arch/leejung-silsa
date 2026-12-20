@@ -13,13 +13,13 @@
 
   // ---------- 상태 ----------
   const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false, base: {}, rev: 0 };
-  // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야")
-  const ROUNDS = [['1차', '15일'], ['2차', '말일 이틀 전'], ['최종', '말일']];
+  // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야" → 2026-12-21 「15일자는 빼」: 1차(15일) 버튼을 없앰.
+  //   남은 두 회차의 이름(2차·최종)은 그대로 둔다 — 저장소·PC 받기·원가 프로그램이 이 이름으로 줄과 파일을 찾는다)
+  const ROUNDS = [['2차', '말일 이틀 전'], ['최종', '말일']];
   (function initPeriod() {
     const d = new Date(), day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     let y = d.getFullYear(), m = d.getMonth() + 1, round = '최종';
     if (day <= 7) { m--; if (!m) { m = 12; y--; } }           // 월초에는 지난달 최종 실사를 넣는 중
-    else if (day <= 22) round = '1차';                          // 15일 실사
     else if (day < last) round = '2차';                         // 말일 이틀 전 실사
     S.month = y + '-' + String(m).padStart(2, '0'); S.round = round;
   })();
