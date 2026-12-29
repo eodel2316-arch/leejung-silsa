@@ -11,6 +11,9 @@
   const qty = v => typeof v === 'number' ? v.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '';
   const nv = v => v == null ? '' : String(v);
 
+  // 화면의 매장 이름은 세 앱이 같게 config.js 것으로(12-29). 저장소·받은 엑셀의 이름은 그대로 둠(PC 도구가 그 이름으로 찾음)
+  const stName = (id, n) => (CFG.STORES.find(s => s.id === id) || {}).name || n;
+
   // ---------- 상태 ----------
   const S = { ses: null, sid: null, sname: '', month: '', round: '', form: null, data: {}, status: '', savedAt: '', submittedAt: '', name: '', view: 'login', pane: 'home', tab: 0, q: '', onlyEmpty: false, dirty: false, saving: false, saveMsg: '', err: '', hqRows: null, hq: null, hqChecked: 0, hubAll: false, base: {}, rev: 0 };
   // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야" → 2026-12-21 「15일자는 빼」: 1차(15일) 버튼을 없앰.
@@ -228,7 +231,7 @@
     const rows = S.hqRows || [];
     return bar('월말 실사 현황', '본사 · ' + periodText(), null, '<button class="bar-out" data-act="logout">로그아웃</button>') + '<main class="page hq">' + periodBox() +
       '<p class="hint">확정 ' + rows.filter(r => r.status === '제출').length + '곳 / 전체 ' + rows.length + '곳. 매장을 누르면 입력 내용과 원가를 볼 수 있습니다.</p>' +
-      '<div class="card">' + (S.hqRows ? rows.map(r => '<button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(r.name) + '"><b>' + esc(r.name) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
+      '<div class="card">' + (S.hqRows ? rows.map(r => '<button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(stName(r.id, r.name)) + '"><b>' + esc(stName(r.id, r.name)) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
         '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 확정 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
       '<p class="err">' + esc(S.err) + '</p></main>';
   }
@@ -483,6 +486,7 @@
 
   // ---------- 불러오기 ----------
   async function openStore(sid, sname) {
+    sname = stName(sid, sname);
     clearTimeout(touch.tm);
     Object.assign(S, { sid, sname, form: null, data: {}, base: {}, status: '', savedAt: '', submittedAt: '', saveMsg: '', dirty: false, pane: 'home', tab: 0, q: '', onlyEmpty: false, hq: null, liq: null });
     go('store');
