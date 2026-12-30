@@ -199,7 +199,9 @@ button { cursor: pointer; }
   .shell[data-pane=home] .main { order: -1; }   /* 첫 화면에서는 원가 요약이 맨 위 */
   .shell[data-pane=home] .work { display: none; }
   .shell[data-pane=work] .side, .shell[data-pane=work] .sumry { display: none; }
-  .period { grid-template-columns: 1fr 1.2fr; align-items: end; }
+  .period { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: end; }
+  .period input { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 46px; }   /* 아이폰은 날짜 칸이 제 폭을 고집해 옆 단추를 누른다 */
+  .period input::-webkit-date-and-time-value { text-align: left; }
   .sumry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .tile.live { grid-column: 1 / -1; }
   .tile.big { grid-column: 1 / -1; }
@@ -227,6 +229,14 @@ button { cursor: pointer; }
   .mrow .ma { display: none; }
   .mrow .mn { grid-column: 1 / -1; }
   .mrow .mn:empty { display: none; }
+}
+/* 휴대폰: 실사 월은 윗줄, 회차 단추는 아랫줄 전체 폭 (2026-12-30) */
+@media (max-width: 599px) {
+  .period { grid-template-columns: minmax(0, 1fr); }
+  .period label { display: flex; align-items: center; gap: 12px; }
+  .period label > span { flex: none; margin: 0; font-size: 14px; }
+  .period input { flex: 1; width: auto; }
+  .period .seg { grid-auto-columns: minmax(0, 1fr); }
 }
 @media (max-width: 380px) { .item { grid-template-columns: minmax(0, 1fr) 92px; } .item.t-ab { grid-template-columns: minmax(0, 1fr) 72px 72px; } }
 @media (min-width: 600px) { .veil { place-items: center; } .dlg { border-radius: 18px; } }

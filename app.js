@@ -19,6 +19,7 @@
   // 회차 (2026-12-03 사용자: "15일 1차, 말일-2 2차, 말일 최종 세번이야" → 2026-12-21 「15일자는 빼」: 1차(15일) 버튼을 없앰.
   //   남은 두 회차의 이름(2차·최종)은 그대로 둔다 — 저장소·PC 받기·원가 프로그램이 이 이름으로 줄과 파일을 찾는다)
   const ROUNDS = [['2차', '말일 이틀 전'], ['최종', '말일']];
+  const rName = r => r === '2차' ? '1차' : r;   // 2026-12-30 과장님: 화면에는 「1차」로 보인다. 저장 이름은 '2차' 그대로(저장소·PC 받기·원가 프로그램이 이 이름으로 찾음)
   (function initPeriod() {
     const d = new Date(), day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     let y = d.getFullYear(), m = d.getMonth() + 1, round = '최종';
@@ -27,7 +28,7 @@
     S.month = y + '-' + String(m).padStart(2, '0'); S.round = round;
   })();
   const nextYm = ym => { let y = +ym.slice(0, 4), m = +ym.slice(5) + 1; if (m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); };
-  const periodText = () => S.month.replace('-', '년 ').replace(/ 0/, ' ') + '월 ' + S.round;
+  const periodText = () => S.month.replace('-', '년 ').replace(/ 0/, ' ') + '월 ' + rName(S.round);
 
   // ---------- 저장소 연결 ----------
   async function call(req) {
@@ -222,7 +223,7 @@
   }
   function periodBox() {
     return '<div class="period"><label><span>실사 월</span><input type="month" id="pd-month" value="' + S.month + '"></label>' +
-      '<div class="seg" role="group" aria-label="회차">' + ROUNDS.map(x => '<button data-act="round" data-v="' + x[0] + '" class="' + (S.round === x[0] ? 'on' : '') + '"><b>' + x[0] + '</b><small>' + x[1] + '</small></button>').join('') + '</div></div>';
+      '<div class="seg" role="group" aria-label="회차">' + ROUNDS.map(x => '<button data-act="round" data-v="' + x[0] + '" class="' + (S.round === x[0] ? 'on' : '') + '"><b>' + rName(x[0]) + '</b><small>' + x[1] + '</small></button>').join('') + '</div></div>';
   }
   // 「본사에 제출」은 화면에서 「확정」으로 부른다(2026-12-03 사용자). 저장소에 적히는 상태 값('제출'·'제출 후 수정 중')은 그대로 둔다.
   const stText = st => st === '제출' ? '확정' : st === '제출 후 수정 중' ? '확정 후 수정 중' : st;
