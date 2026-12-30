@@ -228,12 +228,33 @@
   // 「본사에 제출」은 화면에서 「확정」으로 부른다(2026-12-03 사용자). 저장소에 적히는 상태 값('제출'·'제출 후 수정 중')은 그대로 둔다.
   const stText = st => st === '제출' ? '확정' : st === '제출 후 수정 중' ? '확정 후 수정 중' : st;
   function tag(st) { return st === '제출' ? '<span class="tag done">확정</span>' : st ? '<span class="tag edit">' + esc(stText(st)) + '</span>' : '<span class="tag">미입력</span>'; }
+  // 매장별 원가 엑셀(2026-12-30 과장님): 매장이 확정하면 사무실 PC가 기존 매장 양식으로 만들어 올리고, 본사 현황에서만 받는다
+  function xlsRow(r) {
+    if (!r.submittedAt || !('xls' in r)) return '';   // 확정 전이거나 옛 저장소
+    const md = s => esc(String(s).slice(5, 16));
+    if (!r.xls || r.xls.submittedAt !== r.submittedAt) return '<div class="xls"><span>원가 엑셀 만드는 중입니다. 사무실 PC의 원가 프로그램이 켜져 있으면 10~20분 안에 받을 수 있습니다.</span></div>';
+    return '<div class="xls"><button class="btn btn-line btn-sm" data-act="xls" data-id="' + r.id + '">원가 엑셀 받기</button><span>' + md(r.submittedAt) + ' 확정분' + (r.status !== '제출' ? ' · 확정 뒤 고친 값은 안 들어 있음' : '') + ' · ' + md(r.xls.at) + ' 만듦</span></div>';
+  }
+  let XF = null;   // 받아 둔 엑셀 파일
+  function xlsSave() { const u = URL.createObjectURL(XF), a = document.createElement('a'); a.href = u; a.download = XF.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+  async function xlsGet(b) {
+    const t0 = b.textContent, sp = b.parentNode.querySelector('span'), s0 = sp.textContent; b.disabled = true; b.textContent = '받는 중…';
+    try {
+      const o = await call({ action: 'xls', month: S.month, round: S.round, storeId: b.dataset.id }), s = atob(o.b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+      if (o.size && o.size !== u.length) throw new Error('파일이 끝까지 오지 않았습니다. 다시 눌러 주세요.');
+      XF = new File([u], o.name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      let share = false; try { share = matchMedia('(pointer: coarse)').matches && !!navigator.canShare && navigator.canShare({ files: [XF] }); } catch (e) {}
+      if (!share) xlsSave();
+      else dialog('<h3>원가 엑셀이 준비됐습니다</h3><p>' + esc(o.name) + '</p><p>「파일로 저장」이나 카톡 보내기는 아래 단추를 누르면 나오는 창에서 고르세요.</p><button class="btn btn-main" data-act="xls-share">저장·보내기</button><button class="btn btn-line" data-act="xls-close">닫기</button>');   // 휴대폰은 받은 뒤 한 번 더 눌러야 저장 창이 열린다
+    } catch (e) { if (e.code === 'AUTH') { setSession(null); return go('login', { err: e.message }); } sp.textContent = e.message; sp.classList.add('bad'); setTimeout(() => { sp.textContent = s0; sp.classList.remove('bad'); }, 8000); }
+    finally { b.disabled = false; b.textContent = t0; }
+  }
   function vHq() {
     const rows = S.hqRows || [];
     return bar('월말 실사 현황', '본사 · ' + periodText(), null, '<button class="bar-out" data-act="logout">로그아웃</button>') + '<main class="page hq">' + periodBox() +
       '<p class="hint">확정 ' + rows.filter(r => r.status === '제출').length + '곳 / 전체 ' + rows.length + '곳. 매장을 누르면 입력 내용과 원가를 볼 수 있습니다.</p>' +
-      '<div class="card">' + (S.hqRows ? rows.map(r => '<button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(stName(r.id, r.name)) + '"><b>' + esc(stName(r.id, r.name)) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
-        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 확정 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
+      '<div class="card">' + (S.hqRows ? rows.map(r => '<div class="sitem"><button class="srow" data-act="open-store" data-id="' + r.id + '" data-name="' + esc(stName(r.id, r.name)) + '"><b>' + esc(stName(r.id, r.name)) + '</b><span class="sfig">' + (r.sum && typeof r.sum.stock === 'number' ? '재고 ' + won(r.sum.stock) + (typeof r.sum.rate === 'number' ? ' · 원가율 <em>' + pct(r.sum.rate) + '</em>' : '') : '') + '</span>' + tag(r.status) +
+        '<small>' + (r.status ? '입력 ' + esc(r.count) + '줄 · 저장 ' + esc(String(r.savedAt).slice(5, 16)) + (r.submittedAt ? ' · 확정 ' + esc(String(r.submittedAt).slice(5, 16)) : '') + (r.by ? ' · ' + esc(r.by) : '') : '아직 시작 전') + (r.hqAt ? ' · 본사 자료 ' + esc(String(r.hqAt).slice(5, 16)) : ' · 본사 자료 없음') + '</small></button>' + xlsRow(r) + '</div>').join('') : '<div class="none">불러오는 중…</div>') + '</div>' +
       '<p class="err">' + esc(S.err) + '</p></main>';
   }
 
@@ -541,6 +562,9 @@
     }
     else if (act === 'logout') { await leaveData(); setSession(null); go('login'); }
     else if (act === 'round') { if (S.round === b.dataset.v) return; await leaveData(); S.round = b.dataset.v; reenter(); }
+    else if (act === 'xls') xlsGet(b);
+    else if (act === 'xls-share') { try { await navigator.share({ files: [XF] }); b.closest('.veil').remove(); } catch (e) { if (e.name !== 'AbortError') { xlsSave(); b.closest('.veil').remove(); } } }
+    else if (act === 'xls-close') b.closest('.veil').remove();
     else if (act === 'open-store') openStore(b.dataset.id, b.dataset.name);
     else if (act === 'back-hq') { await leaveData(); loadHq(); }
     else if (act === 'open-tab') showTab(b.dataset.i === 'm' ? 'm' : +b.dataset.i);

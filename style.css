@@ -90,6 +90,12 @@ button { cursor: pointer; }
 .srow { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 12px; align-items: baseline; width: 100%; padding: 13px 14px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
 .srow:first-child { border-top: 0; }
 .srow b { font-weight: 600; }
+.sitem { border-top: 1px solid var(--line); }
+.sitem:first-child { border-top: 0; }
+.xls { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
+.xls .btn { flex: none; width: auto; margin: 0; padding: 0 14px; white-space: nowrap; }
+.xls span { min-width: 0; color: var(--mute); font-size: 12.5px; }
+.xls span.bad { color: var(--bad); }
 .srow small { grid-column: 1 / -1; color: var(--mute); font-size: 12.5px; }
 .srow .sfig { font-size: 13.5px; color: #3D433F; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .srow .sfig em { font-style: normal; font-weight: 700; color: var(--forest); }
@@ -237,6 +243,11 @@ button { cursor: pointer; }
   .period label > span { flex: none; margin: 0; font-size: 14px; }
   .period input { flex: 1; width: auto; }
   .period .seg { grid-auto-columns: minmax(0, 1fr); }
+  /* 본사 현황(2026-12-30): 회차 칸은 매장 화면과 같게, 매장 줄은 이름·상태 / 재고·원가율 / 저장 시각 차례로 */
+  .page.hq .period { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
+  .srow { grid-template-columns: minmax(0, 1fr) auto; }
+  .srow .tag { grid-row: 1; grid-column: 2; }
+  .srow .sfig { grid-row: 2; grid-column: 1 / -1; }
 }
 @media (max-width: 380px) { .item { grid-template-columns: minmax(0, 1fr) 92px; } .item.t-ab { grid-template-columns: minmax(0, 1fr) 72px 72px; } }
 @media (min-width: 600px) { .veil { place-items: center; } .dlg { border-radius: 18px; } }
