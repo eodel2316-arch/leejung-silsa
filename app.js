@@ -175,6 +175,7 @@
     if (S.saving) { if (!submit) return; try { await S.saving; } catch (e) {} }
     clearTimeout(touch.tm);
     const body = JSON.parse(JSON.stringify(S.data)), rev = S.rev, fill = {};
+    const form0 = S.form, dk0 = draftKey();   // 이 저장을 시작한 화면(월·회차·매장) — 2026-12-31: 저장하는 동안 회차를 바꾸면 늦게 온 답이 옮겨 간 회차의 줄을 지웠다
     if (submit) {
       S.form.sheets.forEach((s, i) => s.rows.forEach(r => { const k = key(i, r), e = body[k]; if (s.hub && !r.mine) return; if (!filled(r, e)) fill[k] = r.type === 'q' ? { q: 0 } : r.type === 'ab' ? { a: 0, b: 0 } : { boxes: [], z: 1 }; })); // 안 넣은 품목은 재고 0 (공통 목록에서 우리 매장이 안 산 품목은 그냥 비워 둔다)
     }
@@ -185,6 +186,11 @@
     const sum = H ? { stock: H.stock, sales: H.sales || null, cogs: H.cogs, rate: H.rate } : { stock: n(F.stock), sales: n(F.sales), cogs: n(F.cogs), rate: n(F.sales) ? n(F.rate) : null }; // 본사 현황에 보일 요약
     S.saving = call({ action: 'save', month: S.month, round: S.round, storeId: S.sid, data: full, patch: { set: P.set, del: P.del, fill }, submit: !!submit, name: S.name, count: counts().done, sum })
       .then(o => {
+        if (S.form !== form0 || draftKey() !== dk0) {   // 그사이 다른 회차·매장으로 옮겼다 → 지금 화면의 값은 건드리지 않는다. 다 저장된 임시 입력만 치운다(더 넣은 값이 있으면 남겨 두었다가 그 회차를 다시 열 때 얹는다)
+          const d0 = LS.get(dk0); if (d0 && canon(d0.data) === canon(body)) LS.del(dk0);
+          if (S.dirty && S.form) saveLater(600);
+          return o;
+        }
         const srv = o.data && typeof o.data === 'object' ? o.data : full;   // 저장소에 지금 들어 있는 값(다른 사람이 넣은 줄 포함)
         const mine = diffData(body, S.data), now = JSON.parse(JSON.stringify(srv));   // 저장하는 동안 이 화면에서 더 넣은 값은 그대로 둔다
         Object.keys(mine.set).forEach(k => { now[k] = mine.set[k]; }); mine.del.forEach(k => { delete now[k]; });
@@ -518,7 +524,8 @@
       S.hq = d.hq || null; S.liq = d.liq || null; S.hqChecked = Date.now();
       buildCalc(); buildView(); S.tab = tabOrder()[0];
       const dr = LS.get(draftKey()); // 저장소에 못 올린 채 닫힌 입력이 있으면 그때 바꾼 줄만 얹는다(그 사이 다른 사람이 넣은 값은 그대로 — 2026-12-10)
-      if (dr && dr.data) {
+      if (dr && dr.data && dr.base && !Object.keys(dr.data).length && Object.keys(dr.base).length) LS.del(draftKey());   // 2026-12-31 전 화면이 회차를 바꿀 때 잘못 남긴 빈 임시 입력: 얹으면 줄이 지워지므로 버린다
+      else if (dr && dr.data) {
         const P = dr.base ? diffData(dr.base, dr.data) : { set: dr.data, del: [] };   // 기준이 없는 옛 임시 입력: 값이 있는 줄만 얹는다
         Object.keys(P.set).forEach(k => { S.data[k] = P.set[k]; }); P.del.forEach(k => { delete S.data[k]; });
         S.name = dr.name || S.name; S.dirty = true; S.rev++;
@@ -545,7 +552,8 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.hqChecked > 60000) refreshHq(); });
   setInterval(() => { if (!document.hidden && Date.now() - S.hqChecked > 290000) refreshHq(); }, 300000);
   async function loadHq() { S.hqRows = null; go('hq'); try { S.hqRows = (await call({ action: 'status', month: S.month, round: S.round })).rows; } catch (e) { if (e.code === 'AUTH') { setSession(null); return go('login', { err: e.message }); } S.err = e.message; S.hqRows = []; } render(); }
-  async function leaveData() { if (S.dirty && S.form) { try { await save(false); } catch (e) {} } }
+  async function leaveData() { for (let i = 0; i < 3 && S.saving; i++) { try { await S.saving; } catch (e) { break; } }   // 저장 중이면 끝난 뒤 옮긴다(2026-12-31)
+    if (S.dirty && S.form) { try { await save(false); } catch (e) {} } }
   function enter() { if (S.ses.role === 'hq') loadHq(); else openStore(S.ses.storeId, S.ses.name); }
   function reenter() { if (S.view === 'hq') loadHq(); else openStore(S.sid, S.sname); }
   function showTab(t) { S.tab = t; S.q = ''; S.onlyEmpty = false; S.hubAll = false; S.pane = 'work'; render(); window.scrollTo(0, 0); }
